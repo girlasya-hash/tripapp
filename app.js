@@ -1,0 +1,282 @@
+'use strict';
+// 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
+const LS_DATA = 'trip.data', LS_ST = 'trip.state';
+const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
+const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const won = n => '₩' + Math.round(n).toLocaleString('ko-KR');
+const usd = n => '$' + (Math.round(n * 100) / 100).toFixed(2);
+
+let data = load(LS_DATA, null);
+let st = Object.assign({ mark: {}, memo: {}, chk: {}, plan: {}, exp: [], method: '카드', rate: null, lastBackup: null }, load(LS_ST, {}));
+let tab = 'today', open = null;
+
+function load(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }
+function save() { localStorage.setItem(LS_ST, JSON.stringify(st)); }
+function rate() { return st.rate || data?.rate || 1450; }
+const key = (d, it) => `${d.date}|${it.t}|${it.title}`;
+
+// 시간: 일정에 적힌 현지 시각 + 도시 시간대(1월은 서머타임 없음)
+function abs(d, it) {
+  const [y, m, dd] = d.date.split('-').map(Number);
+  const [h, mi] = (it.t || '00:00').split(':').map(Number);
+  return Date.UTC(y, m - 1, dd, h, mi) - TZ[d.tz].off * 3600e3;
+}
+function localDate(tz, now = new Date()) { return new Intl.DateTimeFormat('en-CA', { timeZone: TZ[tz].iana }).format(now); }
+function localTime(tz, now = new Date()) { return new Intl.DateTimeFormat('ko-KR', { timeZone: TZ[tz].iana, hour: '2-digit', minute: '2-digit', hour12: false }).format(now); }
+function visible(d) { const p = st.plan[d.date] || (d.plans && d.plans[0]); return d.items.filter(it => !it.plan || it.plan === p); }
+function todayDay() {
+  if (!data) return null;
+  const now = new Date();
+  return data.days.find(d => localDate(d.tz, now) === d.date) || null;
+}
+function nextItem() {
+  const now = Date.now();
+  for (const d of data.days) for (const it of visible(d)) {
+    if (st.mark[key(d, it)]) continue;
+    if (abs(d, it) >= now - 10 * 60e3) return { d, it };
+  }
+  return null;
+}
+function until(ms) {
+  const m = Math.round(ms / 60e3);
+  if (m <= 0) return '지금';
+  if (m < 60) return `${m}분 뒤`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}시간 ${m % 60}분 뒤`;
+  return `${Math.floor(h / 24)}일 뒤`;
+}
+const mapUrl = a => 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(a);
+
+// ---------- 화면 ----------
+function render() {
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  if (data?.claudeUrl) $('#claudeBtn').href = data.claudeUrl;
+  tick();
+  const v = $('#view');
+  if (!data && tab !== 'book') { v.innerHTML = emptyView(); return; }
+  v.innerHTML = { today: todayView, plan: planView, book: bookView, money: moneyView }[tab]();
+  if (tab === 'book') loadVoucherList();
+  if (tab === 'money') calc();
+}
+function tick() {
+  const d = todayDay() || data?.days?.[0];
+  $('#clock').textContent = d ? `${d.city} ${localTime(d.tz)}` : '여행';
+}
+function emptyView() {
+  return `<div class="empty"><h1>일정 파일을 불러와줘</h1>
+  <p class="mut">trip-data.json 파일을 아이폰 '파일' 앱에 저장한 뒤 아래 버튼을 눌러.</p>
+  <button class="btn pri" data-act="loadfile">파일 불러오기</button></div>`;
+}
+function itemHtml(d, it, showDate) {
+  const k = key(d, it), m = st.mark[k], isOpen = open === k;
+  return `<div class="item ${m || ''}" data-k="${esc(k)}">
+   <div class="row" data-act="toggle"><span class="t">${esc(it.t)}</span><span>${esc(it.title)}${it.plan ? ` <span class="mut">${esc(it.plan)}안</span>` : ''}</span></div>
+   ${isOpen ? `<div class="detail">
+     ${showDate ? `<div class="mut">${esc(d.date)} · ${esc(d.city)}</div>` : ''}
+     ${it.note ? `<div>${esc(it.note)}</div>` : ''}
+     ${it.addr ? `<div class="mut">${esc(it.addr)}</div>` : ''}
+     <div class="btns">
+       ${it.addr ? `<a class="pill" href="${mapUrl(it.addr)}" target="_blank" rel="noopener">길찾기</a>` : ''}
+       <button data-act="mark" data-v="done">${m === 'done' ? '완료 취소' : '완료'}</button>
+       <button data-act="mark" data-v="skip">${m === 'skip' ? '건너뛰기 취소' : '건너뛰기'}</button>
+     </div>
+     <input type="text" placeholder="메모" value="${esc(st.memo[k] || '')}" data-act="memo" style="margin-top:8px;font-size:17px">
+   </div>` : (st.memo[k] ? `<div class="detail mut">📝 ${esc(st.memo[k])}</div>` : '')}
+  </div>`;
+}
+function dayExtras(d) {
+  const p = st.plan[d.date] || (d.plans && d.plans[0]);
+  return `${d.plans ? `<div class="seg" data-date="${d.date}">${d.plans.map(x => `<button data-act="plan" data-v="${x}" class="${x === p ? 'on' : ''}">${x}안</button>`).join('')}</div>` : ''}
+   <div class="mut">☀️ ${esc(d.sun || '')}</div>
+   ${d.weather ? `<div class="btns"><a class="pill" target="_blank" rel="noopener" href="https://forecast.weather.gov/MapClick.php?lat=${d.weather.lat}&lon=${d.weather.lon}">날씨 (인터넷 필요)</a></div>` : ''}
+   ${(d.checklist || []).length ? `<h2>챙길 것</h2>${d.checklist.map((c, i) => {
+     const ck = `${d.date}|${c}`;
+     return `<label class="chk"><input type="checkbox" data-act="chk" data-k="${esc(ck)}" ${st.chk[ck] ? 'checked' : ''}>${esc(c)}</label>`;
+   }).join('')}` : ''}`;
+}
+function todayView() {
+  const n = nextItem(), td = todayDay();
+  let h = '';
+  if (n) {
+    h += `<div class="card next"><div class="mut">다음 일정 · ${esc(n.d.date.slice(5).replace('-', '/'))} ${esc(n.d.city)}</div>
+      <div class="big">${esc(n.it.t)}</div><div class="title">${esc(n.it.title)}</div>
+      <div class="ok">${until(abs(n.d, n.it) - Date.now())}</div>
+      ${n.it.note ? `<div>${esc(n.it.note)}</div>` : ''}
+      <div class="btns">${n.it.addr ? `<a class="pill" href="${mapUrl(n.it.addr)}" target="_blank" rel="noopener">길찾기</a>` : ''}
+      <button data-act="marknext" data-k="${esc(key(n.d, n.it))}" data-v="done">완료</button>
+      <button data-act="marknext" data-k="${esc(key(n.d, n.it))}" data-v="skip">건너뛰기</button></div></div>`;
+  } else h += `<div class="card"><b>남은 일정이 없어.</b></div>`;
+  const d = td || n?.d;
+  if (d) {
+    h += `<h1>${esc(d.date.slice(5).replace('-', '/'))} ${esc(d.title)}</h1>${dayExtras(d)}<h2>${td ? '오늘' : '그날'} 일정</h2>`;
+    h += visible(d).map(it => itemHtml(d, it)).join('');
+  }
+  return h + backupNag();
+}
+function backupNag() {
+  const days = st.lastBackup ? (Date.now() - st.lastBackup) / 864e5 : null;
+  if (!st.exp.length && !Object.keys(st.mark).length) return '';
+  if (days !== null && days < 3) return '';
+  return `<div class="card"><b>백업한 지 ${days === null ? '오래됐어' : Math.floor(days) + '일 지났어'}.</b>
+   <div class="btns"><button class="btn pri" data-act="backup">지금 백업</button></div></div>`;
+}
+function planView() {
+  const td = todayDay();
+  return data.days.map(d => `<details ${d === td || open?.startsWith(d.date) ? 'open' : ''}>
+    <summary>${esc(d.date.slice(5).replace('-', '/'))} ${esc(d.city)} · ${esc(d.title)}</summary>
+    ${dayExtras(d)}${visible(d).map(it => itemHtml(d, it)).join('')}</details>`).join('');
+}
+function bookView() {
+  let h = `<h1>예약·표</h1><p class="mut">번호를 누르면 복사돼. 표 사진·PDF는 이 폰에만 저장돼서 신호 없어도 열려.</p>`;
+  if (data) {
+    h += data.bookings.map(b => `<div class="card" data-id="${esc(b.id)}">
+     <div class="mut">${esc(b.date || '')}</div><b>${esc(b.title)}</b>
+     ${b.code ? `<div class="code" data-act="copy" data-v="${esc(b.code)}">${esc(b.code)}</div>` : ''}
+     ${b.note ? `<div class="mut">${esc(b.note)}</div>` : ''}
+     <div class="btns">${b.app ? `<a class="pill" href="${esc(b.app.url)}" target="_blank" rel="noopener">${esc(b.app.label)}</a>` : ''}
+     <button data-act="addv" data-id="${esc(b.id)}">표 추가</button></div>
+     <div class="vlist" data-for="${esc(b.id)}"></div></div>`).join('');
+    h += `<h2>긴급 연락처</h2>` + (data.contacts || []).map(c => `<div class="item"><div class="row"><span>${esc(c.name)}</span></div>
+      <div class="detail" style="margin-left:0">${c.tel ? `<a class="pill" href="tel:${esc(c.tel.replace(/[^+\d]/g, ''))}">${esc(c.tel)} 전화</a>` : `<span class="mut">${esc(c.note || '')}</span>`}</div></div>`).join('');
+  }
+  h += `<h2>설정·백업</h2><div class="card">
+   <div class="mut">일정 파일: ${esc(data?.version || '없음')}</div>
+   <div class="btns"><button data-act="loadfile">일정 파일 / 백업 불러오기</button>
+   <button class="btn pri" data-act="backup">백업 내보내기</button></div>
+   <div class="mut" style="margin-top:8px">백업에는 일정 상태·메모·가계부가 들어가. 표 파일은 안 들어가.${st.lastBackup ? ` 마지막 백업 ${new Date(st.lastBackup).toLocaleString('ko-KR')}` : ''}</div>
+   <div class="mut" id="persist"></div></div>`;
+  return h;
+}
+function moneyView() {
+  const r = rate(), mon = {}, cat = {};
+  let tUsd = 0, tKrw = 0;
+  for (const e of st.exp) {
+    tUsd += e.usd; tKrw += e.krw;
+    const m = e.date.slice(0, 7); mon[m] = mon[m] || { 카드: 0, 월렛: 0 }; mon[m][e.method] += e.krw;
+    cat[e.cat] = (cat[e.cat] || 0) + e.usd;
+  }
+  const thisM = new Date().toLocaleDateString('en-CA').slice(0, 7);
+  const card = mon[thisM]?.카드 || 0, lim = data.cardWarnKRW || 1800000;
+  return `<h1>돈</h1>
+  <div class="card"><div class="mut">지출 넣기 (달러)</div>
+   <input type="number" inputmode="decimal" id="amt" placeholder="$ 금액">
+   <div class="seg">${['카드', '월렛'].map(x => `<button data-act="method" data-v="${x}" class="${st.method === x ? 'on' : ''}">${x === '카드' ? '현대카드' : '트래블월렛'}</button>`).join('')}</div>
+   <div class="grid cat">${CATS.map(c => `<button class="btn" data-act="add" data-v="${c}">${c}</button>`).join('')}</div>
+   <div class="mut" style="margin-top:6px">분류를 누르면 바로 저장돼. 환율 $1 = ${won(r)}</div></div>
+  ${card >= lim ? `<div class="card warn">이번 달 현대카드 ${won(card)}. 3배 적립 한도(200만원)에 가까워. 트래블월렛으로 바꿀 때야.</div>` : ''}
+  <div class="card"><div class="mut">여행 전체</div><div class="big">${won(tKrw)}</div><div class="mut">${usd(tUsd)}</div>
+   <table><tr><th>월</th><th class="r">현대카드</th><th class="r">트래블월렛</th></tr>
+   ${Object.keys(mon).sort().map(m => `<tr><td>${m.slice(5)}월</td><td class="r ${m === thisM && mon[m].카드 >= lim ? 'warn' : ''}">${won(mon[m].카드)}</td><td class="r">${won(mon[m].월렛)}</td></tr>`).join('') || '<tr><td colspan=3 class="mut">아직 없음</td></tr>'}</table>
+   <div class="mut" style="margin-top:6px">${CATS.filter(c => cat[c]).map(c => `${c} ${usd(cat[c])}`).join(' · ')}</div>
+   <div class="mut">앱 환율 기준이라 실제 카드 청구액(수수료 포함)과 달라.</div></div>
+  <h2>팁·세금 계산</h2><div class="card">
+   <input type="number" inputmode="decimal" id="cPrice" placeholder="메뉴 가격 $ (세전)">
+   <select id="cTax" style="margin-top:8px">${(data.taxPresets || []).map(t => `<option value="${t.rate}">${esc(t.name)} ${t.rate}%</option>`).join('')}<option value="0">세금 없음</option></select>
+   <div class="seg" id="cTip">${[0, 15, 18, 20].map(p => `<button data-act="tip" data-v="${p}" class="${(st.tip ?? 20) === p ? 'on' : ''}">${p ? p + '%' : '팁 없음'}</button>`).join('')}</div>
+   <div id="cOut" class="mut"></div></div>
+  <h2>환율</h2><div class="card"><input type="number" inputmode="decimal" id="rateIn" value="${r}">
+   <div class="btns"><button data-act="rate">저장</button><button data-act="rateNet">최신 환율 받기 (인터넷 필요)</button></div></div>
+  <h2>기록</h2>${st.exp.slice().reverse().map(e => `<div class="item"><div class="row"><span class="t">${e.date.slice(5)}</span>
+   <span style="flex:1">${esc(e.cat)} · ${e.method === '카드' ? '현대카드' : '월렛'}</span><span>${usd(e.usd)}</span>
+   <button class="pill" data-act="del" data-v="${e.id}">${delArm === e.id ? '정말 삭제' : '삭제'}</button></div></div>`).join('') || '<p class="mut">아직 기록 없음</p>'}`;
+}
+let delArm = null;
+function calc() {
+  const p = parseFloat($('#cPrice')?.value) || 0, tx = parseFloat($('#cTax')?.value) || 0, tip = st.tip ?? 20;
+  if (!$('#cOut')) return;
+  const tax = p * tx / 100, tp = p * tip / 100, tot = p + tax + tp;
+  $('#cOut').innerHTML = p ? `세금 ${usd(tax)} + 팁 ${usd(tp)} (세전 기준)<div class="big" style="color:var(--fg)">${usd(tot)}</div>${won(tot * rate())}` : '팁은 세전 금액 기준으로 계산해.';
+}
+
+// ---------- 표 보관함 (IndexedDB, 이 폰에만) ----------
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('trip-vouchers', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('v', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function vTx(mode, fn) { const db = await idb(); return new Promise((res, rej) => { const t = db.transaction('v', mode); const s = t.objectStore('v'); const out = fn(s); t.oncomplete = () => res(out.result ?? out); t.onerror = () => rej(t.error); }); }
+let addFor = null, shown = {};
+async function loadVoucherList() {
+  const all = await vTx('readonly', s => s.getAll());
+  document.querySelectorAll('.vlist').forEach(el => {
+    const mine = all.filter(v => v.bid === el.dataset.for);
+    el.innerHTML = mine.map(v => {
+      const on = shown[v.id];
+      let body = '';
+      if (on) { const u = URL.createObjectURL(v.blob); body = v.type.startsWith('image/') ? `<img class="v" src="${u}">` : `<iframe class="v" src="${u}"></iframe><a class="pill" href="${u}" target="_blank">크게 열기</a>`; }
+      return `<div class="btns"><button data-act="showv" data-v="${v.id}">${on ? '닫기' : '📄 ' + esc(v.name)}</button>${on ? `<button data-act="delv" data-v="${v.id}">${delArm === v.id ? '정말 삭제' : '삭제'}</button>` : ''}</div>${body}`;
+    }).join('');
+  });
+  if (navigator.storage?.persisted) navigator.storage.persisted().then(p => { const e = $('#persist'); if (e) e.textContent = p ? '이 폰 저장공간 보호: 켜짐' : '저장공간 보호: 아이폰이 허락 안 함 (백업 꼭 하기)'; });
+}
+
+// ---------- 백업 ----------
+async function backup() {
+  const blob = new Blob([JSON.stringify({ kind: 'trip-backup', at: new Date().toISOString(), st, data }, null, 1)], { type: 'application/json' });
+  const name = `trip-backup-${new Date().toLocaleDateString('en-CA')}.json`;
+  const file = new File([blob], name, { type: 'application/json' });
+  try {
+    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); }
+    st.lastBackup = Date.now(); save(); render();
+  } catch (e) { if (e.name !== 'AbortError') toast('백업 실패: ' + e.message); }
+}
+function toast(msg) { const t = document.createElement('div'); t.className = 'card'; t.style.cssText = 'position:fixed;left:16px;right:16px;bottom:90px;z-index:9;border:1px solid var(--line)'; t.textContent = msg; document.body.append(t); setTimeout(() => t.remove(), 2200); }
+
+// ---------- 이벤트 ----------
+document.addEventListener('click', async e => {
+  const tb = e.target.closest('#tabs button'); if (tb) { tab = tb.dataset.tab; open = null; delArm = null; render(); scrollTo(0, 0); return; }
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  const act = el.dataset.act, v = el.dataset.v, k = el.closest('[data-k]')?.dataset.k;
+  if (act === 'toggle') { open = open === k ? null : k; render(); }
+  else if (act === 'mark' || act === 'marknext') { const kk = act === 'marknext' ? el.dataset.k : k; st.mark[kk] === v ? delete st.mark[kk] : st.mark[kk] = v; save(); render(); }
+  else if (act === 'plan') { st.plan[el.closest('.seg').dataset.date] = v; save(); render(); }
+  else if (act === 'copy') { try { await navigator.clipboard.writeText(v); toast('복사했어: ' + v); } catch { toast(v); } }
+  else if (act === 'loadfile') $('#fileIn').click();
+  else if (act === 'backup') backup();
+  else if (act === 'method') { st.method = v; save(); render(); }
+  else if (act === 'add') {
+    const a = parseFloat($('#amt').value); if (!(a > 0)) { toast('금액부터 넣어줘'); return; }
+    st.exp.push({ id: Date.now().toString(36), date: new Date().toLocaleDateString('en-CA'), usd: a, krw: a * rate(), cat: v, method: st.method }); save(); render(); toast(`${v} ${usd(a)} 저장`);
+  }
+  else if (act === 'del') { if (delArm !== v) { delArm = v; render(); return; } st.exp = st.exp.filter(x => x.id !== v); delArm = null; save(); render(); }
+  else if (act === 'tip') { st.tip = +v; save(); document.querySelectorAll('#cTip button').forEach(b => b.classList.toggle('on', b === el)); calc(); }
+  else if (act === 'rate') { const r = parseFloat($('#rateIn').value); if (r > 0) { st.rate = r; save(); render(); toast('환율 저장'); } }
+  else if (act === 'rateNet') {
+    try { const j = await (await fetch('https://open.er-api.com/v6/latest/USD')).json(); const r = j?.rates?.KRW; if (!r) throw 0; st.rate = Math.round(r); save(); render(); toast(`$1 = ${won(r)}`); }
+    catch { toast('인터넷 연결이 없거나 환율을 못 받았어'); }
+  }
+  else if (act === 'addv') { addFor = el.dataset.id; $('#voucherIn').click(); }
+  else if (act === 'showv') { shown[v] = !shown[v]; delArm = null; loadVoucherList(); }
+  else if (act === 'delv') { if (delArm !== v) { delArm = v; loadVoucherList(); return; } await vTx('readwrite', s => s.delete(v)); delArm = null; loadVoucherList(); }
+});
+document.addEventListener('change', e => {
+  if (e.target.dataset.act === 'chk') { const k = e.target.dataset.k; e.target.checked ? st.chk[k] = true : delete st.chk[k]; save(); }
+  if (e.target.dataset.act === 'memo') { const k = e.target.closest('[data-k]').dataset.k; const t = e.target.value.trim(); t ? st.memo[k] = t : delete st.memo[k]; save(); }
+  if (e.target.id === 'cTax') calc();
+});
+document.addEventListener('input', e => { if (e.target.id === 'cPrice') calc(); });
+$('#fileIn').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    if (j.kind === 'trip-backup') { st = Object.assign(st, j.st); if (j.data) data = j.data; toast('백업 복원 완료'); }
+    else if (Array.isArray(j.days)) { data = j; toast('일정 파일 불러옴: ' + (j.version || '')); }
+    else throw new Error('모르는 파일');
+    localStorage.setItem(LS_DATA, JSON.stringify(data)); save(); tab = 'today'; render();
+  } catch (err) { toast('불러오기 실패: ' + err.message); }
+});
+$('#voucherIn').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f || !addFor) return;
+  await vTx('readwrite', s => s.put({ id: Date.now().toString(36), bid: addFor, name: f.name, type: f.type || 'application/pdf', blob: f }));
+  toast('표 저장했어'); loadVoucherList();
+});
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+navigator.storage?.persist?.();
+setInterval(() => { tick(); if (tab === 'today' && data && !document.activeElement?.matches('input')) render(); }, 60e3);
+render();

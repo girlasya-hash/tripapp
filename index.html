@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="여행">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>여행</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top"><span id="clock"></span><a id="claudeBtn" class="pill" href="https://claude.ai" target="_blank" rel="noopener">Claude</a></header>
+<main id="view"></main>
+<nav id="tabs">
+  <button data-tab="today" class="on">오늘</button>
+  <button data-tab="plan">일정</button>
+  <button data-tab="book">예약·표</button>
+  <button data-tab="money">돈</button>
+</nav>
+<input type="file" id="fileIn" accept=".json,application/json" hidden>
+<input type="file" id="voucherIn" accept="image/*,application/pdf" hidden>
+<script src="app.js"></script>
+</body>
+</html>
