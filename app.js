@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v3';
+const APP_VER = 'v4';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -40,14 +40,16 @@ function nextItem() {
   }
   return null;
 }
-function until(ms) {
+function until(ms, d) {
   const m = Math.round(ms / 60e3);
+  if (d) { const diff = Math.round((Date.parse(d.date) - Date.parse(localDate(d.tz))) / 864e5); if (diff >= 2) return `${diff}일 뒤`; }
   if (m <= 0) return '지금';
   if (m < 60) return `${m}분 뒤`;
   const h = Math.floor(m / 60);
   if (h < 48) return `${h}시간 ${m % 60}분 뒤`;
   return `${Math.floor(h / 24)}일 뒤`;
 }
+const placeUrl = a => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(a);
 const mapUrl = a => 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(a);
 
 // ---------- 화면 ----------
@@ -73,7 +75,7 @@ function emptyView() {
 function itemHtml(d, it, showDate) {
   const k = key(d, it), m = st.mark[k], isOpen = open === k;
   return `<div class="item ${m || ''}" data-k="${esc(k)}">
-   <div class="row" data-act="toggle"><span class="t">${esc(it.t)}</span><span>${esc(it.title)}${it.plan ? ` <span class="mut">${esc(it.plan)}안</span>` : ''}</span></div>
+   <div class="row" data-act="toggle">${it.addr ? `<a class="t tlink" href="${placeUrl(it.addr)}" target="_blank" rel="noopener">${esc(it.t)}</a>` : `<span class="t">${esc(it.t)}</span>`}<span>${esc(it.title)}${it.plan ? ` <span class="mut">${esc(it.plan)}안</span>` : ''}</span></div>
    ${isOpen ? `<div class="detail">
      ${showDate ? `<div class="mut">${esc(d.date)} · ${esc(d.city)}</div>` : ''}
      ${it.note ? `<div>${esc(it.note)}</div>` : ''}
@@ -103,7 +105,7 @@ function todayView() {
   if (n) {
     h += `<div class="card next"><div class="mut">다음 일정 · ${esc(n.d.date.slice(5).replace('-', '/'))} ${esc(n.d.city)}</div>
       <div class="big">${esc(n.it.t)}</div><div class="title">${esc(n.it.title)}</div>
-      <div class="ok">${until(abs(n.d, n.it) - Date.now())}</div>
+      <div class="ok">${until(abs(n.d, n.it) - Date.now(), n.d)}</div>
       ${n.it.note ? `<div>${esc(n.it.note)}</div>` : ''}
       <div class="btns">${n.it.addr ? `<a class="pill" href="${mapUrl(n.it.addr)}" target="_blank" rel="noopener">길찾기</a>` : ''}
       <button data-act="marknext" data-k="${esc(key(n.d, n.it))}" data-v="done">완료</button>
@@ -244,6 +246,7 @@ function toast(msg) { const t = document.createElement('div'); t.className = 'ca
 
 // ---------- 이벤트 ----------
 document.addEventListener('click', async e => {
+  if (e.target.closest('a.tlink')) return; // 시각 링크는 지도만 열고 펼치지 않음
   if (e.target.matches('img.v')) { const o = document.createElement('div'); o.id = 'zoom'; o.innerHTML = `<img src="${e.target.src}">`; o.onclick = () => o.remove(); document.body.append(o); return; }
   const tb = e.target.closest('#tabs button'); if (tb) { tab = tb.dataset.tab; open = null; delArm = null; render(); scrollTo(0, 0); return; }
   const el = e.target.closest('[data-act]'); if (!el) return;
