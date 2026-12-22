@@ -1,4 +1,4 @@
-const V='trip-v3';
+const V='trip-v4';
 const FILES=['./','index.html','style.css','app.js','manifest.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png'];
 // 설치할 때 브라우저 캐시를 건너뛰고 서버에서 새로 받음 (예전 파일이 섞이지 않게)
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>Promise.all(FILES.map(f=>fetch(new Request(f,{cache:'reload'})).then(r=>{if(r.ok)return c.put(f,r)})))).then(()=>self.skipWaiting()))});
