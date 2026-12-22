@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v2';
+const APP_VER = 'v3';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -292,7 +292,13 @@ $('#voucherIn').addEventListener('change', async e => {
   toast('표 저장했어'); loadVoucherList();
 });
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+  // 새 버전이 설치되면 한 번 자동으로 새로고침
+  let reloaded = false; const hadCtrl = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtrl && !reloaded) { reloaded = true; location.reload(); } });
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') navigator.serviceWorker?.getRegistration().then(r => r?.update()); });
 navigator.storage?.persist?.();
 setInterval(() => { tick(); if (tab === 'today' && data && !document.activeElement?.matches('input')) render(); }, 60e3);
 render();
