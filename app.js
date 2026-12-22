@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v8';
+const APP_VER = 'v9';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -189,13 +189,16 @@ function bookView() {
   return h;
 }
 function moneyView() {
-  const r = rate(), mon = {}, cat = {};
+  const r = rate(), mon = {}, cat = {}, day = {};
+  const today = new Date().toLocaleDateString('en-CA');
   let tUsd = 0, tKrw = 0;
   for (const e of st.exp) {
     tUsd += e.usd; tKrw += e.krw;
     const m = e.date.slice(0, 7); mon[m] = mon[m] || { 카드: 0, 월렛: 0 }; mon[m][e.method] += e.krw;
     cat[e.cat] = (cat[e.cat] || 0) + e.usd;
+    day[e.date] = day[e.date] || { usd: 0, krw: 0 }; day[e.date].usd += e.usd; day[e.date].krw += e.krw;
   }
+  const td = day[today] || { usd: 0, krw: 0 };
   const thisM = new Date().toLocaleDateString('en-CA').slice(0, 7);
   const card = mon[thisM]?.카드 || 0, lim = data.cardWarnKRW || 1800000;
   return `<h1>돈</h1>
@@ -205,11 +208,13 @@ function moneyView() {
    <div class="grid cat">${CATS.map(c => `<button class="btn" data-act="add" data-v="${c}">${c}</button>`).join('')}</div>
    <div class="mut" style="margin-top:6px">분류를 누르면 바로 저장돼. 환율 $1 = ${won(r)}</div></div>
   ${card >= lim ? `<div class="card warn">이번 달 현대카드 ${won(card)}. 3배 적립 한도(200만원)에 가까워. 트래블월렛으로 바꿀 때야.</div>` : ''}
+  <div class="card"><div class="mut">오늘 (${today.slice(5).replace('-', '/')})</div><div class="big">${usd(td.usd)}</div><div class="mut">${won(td.krw)}</div></div>
   <div class="card"><div class="mut">여행 전체</div><div class="big">${won(tKrw)}</div><div class="mut">${usd(tUsd)}</div>
    <table><tr><th>월</th><th class="r">현대카드</th><th class="r">트래블월렛</th></tr>
    ${Object.keys(mon).sort().map(m => `<tr><td>${m.slice(5)}월</td><td class="r ${m === thisM && mon[m].카드 >= lim ? 'warn' : ''}">${won(mon[m].카드)}</td><td class="r">${won(mon[m].월렛)}</td></tr>`).join('') || '<tr><td colspan=3 class="mut">아직 없음</td></tr>'}</table>
    <div class="mut" style="margin-top:6px">${CATS.filter(c => cat[c]).map(c => `${c} ${usd(cat[c])}`).join(' · ')}</div>
    <div class="mut">앱 환율 기준이라 실제 카드 청구액(수수료 포함)과 달라.</div></div>
+  ${Object.keys(day).length ? `<h2>날짜별</h2><div class="card"><table><tr><th>날짜</th><th class="r">달러</th><th class="r">원화</th></tr>${Object.keys(day).sort().reverse().map(k => `<tr class="${k === today ? 'ok' : ''}"><td>${k.slice(5).replace('-', '/')}</td><td class="r">${usd(day[k].usd)}</td><td class="r">${won(day[k].krw)}</td></tr>`).join('')}</table></div>` : ''}
   <h2>팁·세금 계산</h2><div class="card">
    <input type="number" inputmode="decimal" id="cPrice" placeholder="메뉴 가격 $ (세전)">
    <select id="cTax" style="margin-top:8px">${(data.taxPresets || []).map(t => `<option value="${t.rate}">${esc(t.name)} ${t.rate}%</option>`).join('')}<option value="0">세금 없음</option></select>
