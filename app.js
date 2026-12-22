@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v9';
+const APP_VER = 'v10';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,7 +10,7 @@ const won = n => '₩' + Math.round(n).toLocaleString('ko-KR');
 const usd = n => '$' + (Math.round(n * 100) / 100).toFixed(2);
 
 let data = load(LS_DATA, null);
-let st = Object.assign({ mark: {}, memo: {}, chk: {}, plan: {}, exp: [], method: '카드', rate: null, lastBackup: null }, load(LS_ST, {}));
+let st = Object.assign({ mark: {}, memo: {}, chk: {}, plan: {}, exp: [], method: '카드', rate: null, rateMode: 'auto', rateAt: null, wx: {}, lastBackup: null }, load(LS_ST, {}));
 let tab = 'today', open = null;
 
 function load(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }
@@ -83,6 +83,46 @@ function md(src) {
 let moreOpen = {};
 let openDays = null; // 일정 탭에서 펼친 날짜 (다시 그려도 유지)
 
+// ---------- 인터넷 될 때 자동 갱신 (환율·날씨) ----------
+// 밖으로 보내는 건 도시 좌표뿐. 일정·개인정보는 안 보냄.
+const fmtAt = t => { if (!t) return ''; const x = new Date(t); return `${x.getMonth() + 1}/${x.getDate()} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
+const WX = { 0: '맑음', 1: '대체로 맑음', 2: '구름 조금', 3: '흐림', 45: '안개', 48: '안개', 51: '이슬비', 53: '이슬비', 55: '이슬비', 61: '비', 63: '비', 65: '강한 비', 66: '얼음비', 67: '얼음비', 71: '눈', 73: '눈', 75: '많은 눈', 77: '싸락눈', 80: '소나기', 81: '소나기', 82: '강한 소나기', 85: '눈 소나기', 86: '눈 소나기', 95: '뇌우', 96: '뇌우', 99: '뇌우' };
+let syncing = false;
+async function autoSync(force) {
+  if (syncing || !navigator.onLine) return; syncing = true;
+  try {
+    const fresh = t => t && Date.now() - t < 30 * 60e3;
+    if (st.rateMode !== 'manual' && (force || !fresh(st.rateAt))) {
+      try { const j = await (await fetch('https://open.er-api.com/v6/latest/USD')).json(); const r = j?.rates?.KRW; if (r) { st.rate = Math.round(r); st.rateAt = Date.now(); save(); } } catch {}
+    }
+    const d = data && (todayDay() || nextItem()?.d);
+    if (d?.weather) {
+      const k = `${d.weather.lat},${d.weather.lon}`;
+      if (force || !fresh(st.wx[k]?.at)) {
+        try {
+          const u = `https://api.open-meteo.com/v1/forecast?latitude=${d.weather.lat}&longitude=${d.weather.lon}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max&timezone=auto&forecast_days=16`;
+          const j = await (await fetch(u)).json();
+          if (j?.daily) { st.wx[k] = { at: Date.now(), cur: j.current, daily: j.daily }; save(); }
+        } catch {}
+      }
+    }
+  } finally { syncing = false; }
+  if (!document.activeElement?.matches('input')) render();
+}
+function weatherCard(d) {
+  if (!d.weather) return '';
+  const w = st.wx[`${d.weather.lat},${d.weather.lon}`];
+  const link = `<a class="pill" target="_blank" rel="noopener" href="https://forecast.weather.gov/MapClick.php?lat=${d.weather.lat}&lon=${d.weather.lon}">자세히</a>`;
+  if (!w) return `<div class="card"><div class="mut">🌤 ${esc(d.city)} 날씨: 인터넷 연결되면 자동으로 받아와</div></div>`;
+  const i = w.daily.time.indexOf(d.date);
+  const isToday = localDate(d.tz) === d.date;
+  let line = '';
+  if (isToday && w.cur) line += `<span class="big" style="font-size:30px">${Math.round(w.cur.temperature_2m)}°</span> ${WX[w.cur.weather_code] || ''} · `;
+  if (i >= 0) line += `최고 ${Math.round(w.daily.temperature_2m_max[i])}° 최저 ${Math.round(w.daily.temperature_2m_min[i])}° · ${WX[w.daily.weather_code[i]] || ''} · 비 ${w.daily.precipitation_probability_max[i] ?? '-'}%`;
+  else line += '<span class="mut">이 날짜 예보는 아직 없어 (16일 전부터 나와)</span>';
+  return `<div class="card"><div class="mut">🌤 ${esc(d.city)} ${d.date.slice(5).replace('-', '/')} 날씨 · ${fmtAt(w.at)} 받음${navigator.onLine ? '' : ' (오프라인)'}</div><div>${line}</div><div class="btns">${link}</div></div>`;
+}
+
 // ---------- 화면 ----------
 function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
@@ -146,7 +186,7 @@ function todayView() {
   } else h += `<div class="card"><b>남은 일정이 없어.</b></div>`;
   const d = td || n?.d;
   if (d) {
-    if (d.weather) h += `<div class="btns"><a class="pill" target="_blank" rel="noopener" href="https://forecast.weather.gov/MapClick.php?lat=${d.weather.lat}&lon=${d.weather.lon}">🌤 ${esc(d.city)} 날씨 (인터넷 필요)</a></div>`;
+    h += weatherCard(d);
     h += `<h1>${esc(d.date.slice(5).replace('-', '/'))} ${esc(d.title)}</h1>${dayExtras(d)}<h2>${td ? '오늘' : '그날'} 일정</h2>`;
     h += visible(d).map(it => itemHtml(d, it)).join('');
   }
@@ -220,8 +260,10 @@ function moneyView() {
    <select id="cTax" style="margin-top:8px">${(data.taxPresets || []).map(t => `<option value="${t.rate}">${esc(t.name)} ${t.rate}%</option>`).join('')}<option value="0">세금 없음</option></select>
    <div class="seg" id="cTip">${[0, 15, 18, 20].map(p => `<button data-act="tip" data-v="${p}" class="${(st.tip ?? 20) === p ? 'on' : ''}">${p ? p + '%' : '팁 없음'}</button>`).join('')}</div>
    <div id="cOut" class="mut"></div></div>
-  <h2>환율</h2><div class="card"><input type="number" inputmode="decimal" id="rateIn" value="${r}">
-   <div class="btns"><button data-act="rate">저장</button><button data-act="rateNet">최신 환율 받기 (인터넷 필요)</button></div></div>
+  <h2>환율</h2><div class="card"><div class="mut">${st.rateMode === 'manual' ? '직접 넣은 환율 사용 중 (자동으로 안 바뀜)' : `자동 · ${st.rateAt ? fmtAt(st.rateAt) + ' 받음' : '아직 못 받음 (파일 값 사용)'}${navigator.onLine ? '' : ' · 오프라인'}`}</div>
+   <input type="number" inputmode="decimal" id="rateIn" value="${r}">
+   <div class="btns"><button data-act="rate">이 값으로 고정</button>${st.rateMode === 'manual' ? '<button data-act="rateAuto">자동으로 돌리기</button>' : '<button data-act="rateNet">지금 새로 받기</button>'}</div>
+   <div class="mut">이미 적은 기록은 적을 때 환율 그대로야.</div></div>
   <h2>기록</h2>${st.exp.slice().reverse().map(e => `<div class="item"><div class="row"><span class="t">${e.date.slice(5)}</span>
    <span style="flex:1">${esc(e.cat)} · ${e.method === '카드' ? '현대카드' : '월렛'}</span><span>${usd(e.usd)}</span>
    <button class="pill" data-act="del" data-v="${e.id}">${delArm === e.id ? '정말 삭제' : '삭제'}</button></div></div>`).join('') || '<p class="mut">아직 기록 없음</p>'}`;
@@ -307,11 +349,9 @@ document.addEventListener('click', async e => {
   }
   else if (act === 'del') { if (delArm !== v) { delArm = v; render(); return; } st.exp = st.exp.filter(x => x.id !== v); delArm = null; save(); render(); }
   else if (act === 'tip') { st.tip = +v; save(); document.querySelectorAll('#cTip button').forEach(b => b.classList.toggle('on', b === el)); calc(); }
-  else if (act === 'rate') { const r = parseFloat($('#rateIn').value); if (r > 0) { st.rate = r; save(); render(); toast('환율 저장'); } }
-  else if (act === 'rateNet') {
-    try { const j = await (await fetch('https://open.er-api.com/v6/latest/USD')).json(); const r = j?.rates?.KRW; if (!r) throw 0; st.rate = Math.round(r); save(); render(); toast(`$1 = ${won(r)}`); }
-    catch { toast('인터넷 연결이 없거나 환율을 못 받았어'); }
-  }
+  else if (act === 'rate') { const r = parseFloat($('#rateIn').value); if (r > 0) { st.rate = r; st.rateMode = 'manual'; save(); render(); toast('이 환율로 고정했어'); } }
+  else if (act === 'rateAuto') { st.rateMode = 'auto'; st.rateAt = null; save(); if (!navigator.onLine) toast('인터넷 연결되면 자동으로 받아와'); autoSync(true); }
+  else if (act === 'rateNet') { if (!navigator.onLine) { toast('인터넷 연결이 없어'); return; } await autoSync(true); toast(`$1 = ${won(rate())}`); }
   else if (act === 'addv') { addFor = el.dataset.id; $('#voucherIn').click(); }
   else if (act === 'showv') { shown[v] = !shown[v]; delArm = null; loadVoucherList(); }
   else if (act === 'delv') { if (delArm !== v) { delArm = v; loadVoucherList(); return; } await vTx('readwrite', s => s.delete(v)); delArm = null; loadVoucherList(); }
@@ -348,7 +388,9 @@ if ('serviceWorker' in navigator) {
   let reloaded = false; const hadCtrl = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtrl && !reloaded) { reloaded = true; location.reload(); } });
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') navigator.serviceWorker?.getRegistration().then(r => r?.update()); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { navigator.serviceWorker?.getRegistration().then(r => r?.update()); autoSync(); } });
+addEventListener('online', () => autoSync());
 navigator.storage?.persist?.();
 setInterval(() => { tick(); if (tab === 'today' && data && !document.activeElement?.matches('input')) render(); }, 60e3);
 render();
+autoSync();
