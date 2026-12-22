@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v5';
+const APP_VER = 'v6';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,10 +19,12 @@ function rate() { return st.rate || data?.rate || 1450; }
 const key = (d, it) => `${d.date}|${it.t}|${it.title}`;
 
 // 시간: 일정에 적힌 현지 시각 + 도시 시간대(1월은 서머타임 없음)
+// 시각이 없는 일정("오전", "⭐" 등)은 null → 다음 일정 계산에서 빠짐. 항목별 시간대(it.tz)가 있으면 그걸 씀
 function abs(d, it) {
+  const tm = /^(\d{1,2}):(\d{2})/.exec(it.t || '');
+  if (!tm) return null;
   const [y, m, dd] = d.date.split('-').map(Number);
-  const [h, mi] = (it.t || '00:00').split(':').map(Number);
-  return Date.UTC(y, m - 1, dd, h, mi) - TZ[d.tz].off * 3600e3;
+  return Date.UTC(y, m - 1, dd, +tm[1], +tm[2]) - TZ[it.tz || d.tz].off * 3600e3;
 }
 function localDate(tz, now = new Date()) { return new Intl.DateTimeFormat('en-CA', { timeZone: TZ[tz].iana }).format(now); }
 function localTime(tz, now = new Date()) { return new Intl.DateTimeFormat('ko-KR', { timeZone: TZ[tz].iana, hour: '2-digit', minute: '2-digit', hour12: false }).format(now); }
@@ -36,7 +38,8 @@ function nextItem() {
   const now = Date.now();
   for (const d of data.days) for (const it of visible(d)) {
     if (st.mark[key(d, it)]) continue;
-    if (abs(d, it) >= now - 10 * 60e3) return { d, it };
+    const a = abs(d, it);
+    if (a !== null && a >= now - 10 * 60e3) return { d, it };
   }
   return null;
 }
@@ -91,8 +94,8 @@ function render() {
   if (tab === 'money') calc();
 }
 function tick() {
-  const d = todayDay() || data?.days?.[0];
-  $('#clock').textContent = d ? `${d.city} ${localTime(d.tz)}` : '여행';
+  const n = data && nextItem(), tz = n ? (n.it.tz || n.d.tz) : (todayDay() || data?.days?.[0])?.tz;
+  $('#clock').textContent = tz ? `${{ KST: '한국', ET: '뉴욕', PT: 'LA' }[tz]} ${localTime(tz)}` : '여행';
 }
 function emptyView() {
   return `<div class="empty"><h1>일정 파일을 불러와줘</h1>
@@ -102,7 +105,7 @@ function emptyView() {
 function itemHtml(d, it, showDate) {
   const k = key(d, it), m = st.mark[k], isOpen = open === k;
   return `<div class="item ${m || ''}" data-k="${esc(k)}">
-   <div class="row" data-act="toggle">${it.addr ? `<a class="t tlink" href="${placeUrl(it.addr)}" target="_blank" rel="noopener">${esc(it.t)}</a>` : `<span class="t">${esc(it.t)}</span>`}<span>${esc(it.title)}${it.plan ? ` <span class="mut">${esc(it.plan)}안</span>` : ''}</span></div>
+   <div class="row" data-act="toggle">${it.addr ? `<a class="t tlink" href="${placeUrl(it.addr)}" target="_blank" rel="noopener">${esc(it.t)}</a>` : `<span class="t">${esc(it.t)}</span>`}<span>${esc(it.title)}${it.plan ? ` <span class="mut">${esc(it.plan)}안</span>` : ''}${it.est ? ' <span class="mut">(시각 추정)</span>' : ''}${it.tz && it.tz !== d.tz ? ` <span class="mut">(${it.tz === 'KST' ? '한국' : it.tz === 'ET' ? '뉴욕' : 'LA'} 시간)</span>` : ''}</span></div>
    ${isOpen ? `<div class="detail">
      ${showDate ? `<div class="mut">${esc(d.date)} · ${esc(d.city)}</div>` : ''}
      ${it.note ? `<div>${esc(it.note)}</div>` : ''}
@@ -132,7 +135,7 @@ function todayView() {
   let h = '';
   if (n) {
     h += `<div class="card next"><div class="mut">다음 일정 · ${esc(n.d.date.slice(5).replace('-', '/'))} ${esc(n.d.city)}</div>
-      <div class="big">${esc(n.it.t)}</div><div class="title">${esc(n.it.title)}</div>
+      <div class="big">${esc(n.it.t)}</div>${n.it.est ? '<div class="mut">시각은 추정</div>' : ''}${n.it.tz && n.it.tz !== n.d.tz ? `<div class="mut">${n.it.tz === 'KST' ? '한국' : n.it.tz === 'ET' ? '뉴욕' : 'LA'} 시간</div>` : ''}<div class="title">${esc(n.it.title)}</div>
       <div class="ok">${until(abs(n.d, n.it) - Date.now(), n.d)}</div>
       ${n.it.note ? `<div>${esc(n.it.note)}</div>` : ''}
       <div class="btns">${n.it.addr ? `<a class="pill" href="${mapUrl(n.it.addr)}" target="_blank" rel="noopener">길찾기</a>` : ''}
