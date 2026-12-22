@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v7';
+const APP_VER = 'v8';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -127,7 +127,6 @@ function dayExtras(d) {
   return `${d.plans ? `<div class="seg" data-date="${d.date}">${d.plans.map(x => `<button data-act="plan" data-v="${x}" class="${x === p ? 'on' : ''}">${x}안</button>`).join('')}</div>` : ''}
    <div class="mut">☀️ ${esc(d.sun || '')}</div>
    ${d.more ? `<div class="btns"><button data-act="more" data-v="${d.date}">${moreOpen[d.date] ? '상세 계획 접기' : '더보기 (상세 계획)'}</button></div>${moreOpen[d.date] ? md(d.more) : ''}` : ''}
-   ${d.weather ? `<div class="btns"><a class="pill" target="_blank" rel="noopener" href="https://forecast.weather.gov/MapClick.php?lat=${d.weather.lat}&lon=${d.weather.lon}">날씨 (인터넷 필요)</a></div>` : ''}
    ${(d.checklist || []).length ? `<h2>챙길 것</h2>${d.checklist.map((c, i) => {
      const ck = `${d.date}|${c}`;
      return `<label class="chk"><input type="checkbox" data-act="chk" data-k="${esc(ck)}" ${st.chk[ck] ? 'checked' : ''}>${esc(c)}</label>`;
@@ -147,6 +146,7 @@ function todayView() {
   } else h += `<div class="card"><b>남은 일정이 없어.</b></div>`;
   const d = td || n?.d;
   if (d) {
+    if (d.weather) h += `<div class="btns"><a class="pill" target="_blank" rel="noopener" href="https://forecast.weather.gov/MapClick.php?lat=${d.weather.lat}&lon=${d.weather.lon}">🌤 ${esc(d.city)} 날씨 (인터넷 필요)</a></div>`;
     h += `<h1>${esc(d.date.slice(5).replace('-', '/'))} ${esc(d.title)}</h1>${dayExtras(d)}<h2>${td ? '오늘' : '그날'} 일정</h2>`;
     h += visible(d).map(it => itemHtml(d, it)).join('');
   }
