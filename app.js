@@ -2,6 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
+const APP_VER = 'v2';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -129,7 +130,7 @@ function planView() {
     ${dayExtras(d)}${visible(d).map(it => itemHtml(d, it)).join('')}</details>`).join('');
 }
 function bookView() {
-  let h = `<h1>예약·표</h1><p class="mut">번호를 누르면 복사돼. 표 사진·PDF는 이 폰에만 저장돼서 신호 없어도 열려.</p>`;
+  let h = `<h1>예약·표</h1><p class="mut">번호를 누르면 복사돼. 표 사진·PDF는 이 폰에만 저장돼서 신호 없어도 열려. 표 그림을 누르면 화면 가득 커져 (폰 가로로 돌리면 더 큼).</p>`;
   if (data) {
     h += data.bookings.map(b => `<div class="card" data-id="${esc(b.id)}">
      <div class="mut">${esc(b.date || '')}</div><b>${esc(b.title)}</b>
@@ -142,7 +143,7 @@ function bookView() {
       <div class="detail" style="margin-left:0">${c.tel ? `<a class="pill" href="tel:${esc(c.tel.replace(/[^+\d]/g, ''))}">${esc(c.tel)} 전화</a>` : `<span class="mut">${esc(c.note || '')}</span>`}</div></div>`).join('');
   }
   h += `<h2>설정·백업</h2><div class="card">
-   <div class="mut">일정 파일: ${esc(data?.version || '없음')}</div>
+   <div class="mut">일정 파일: ${esc(data?.version || '없음')} · 앱 ${APP_VER}</div>
    <div class="btns"><button data-act="loadfile">일정 파일 / 백업 불러오기</button>
    <button class="btn pri" data-act="backup">백업 내보내기</button></div>
    <div class="mut" style="margin-top:8px">백업에는 일정 상태·메모·가계부가 들어가. 표 파일은 안 들어가.${st.lastBackup ? ` 마지막 백업 ${new Date(st.lastBackup).toLocaleString('ko-KR')}` : ''}</div>
@@ -214,6 +215,20 @@ async function loadVoucherList() {
   if (navigator.storage?.persisted) navigator.storage.persisted().then(p => { const e = $('#persist'); if (e) e.textContent = p ? '이 폰 저장공간 보호: 켜짐' : '저장공간 보호: 아이폰이 허락 안 함 (백업 꼭 하기)'; });
 }
 
+// 일정 파일 속 표 이미지 → 이 폰 보관함으로. 같은 표는 덮어써서 중복 안 생김. 기존 기록(메모·가계부·직접 넣은 표)은 그대로.
+async function importTickets(j) {
+  let n = 0;
+  for (const b of j.bookings || []) {
+    for (const [i, t] of (b.tickets || []).entries()) {
+      const bin = Uint8Array.from(atob(t.data), c => c.charCodeAt(0));
+      await vTx('readwrite', s => s.put({ id: `${b.id}-pkg${i}`, bid: b.id, name: t.name, type: t.type, blob: new Blob([bin], { type: t.type }) }));
+      n++;
+    }
+    delete b.tickets; // 큰 이미지는 일정 저장소에 안 넣음
+  }
+  return n;
+}
+
 // ---------- 백업 ----------
 async function backup() {
   const blob = new Blob([JSON.stringify({ kind: 'trip-backup', at: new Date().toISOString(), st, data }, null, 1)], { type: 'application/json' });
@@ -229,6 +244,7 @@ function toast(msg) { const t = document.createElement('div'); t.className = 'ca
 
 // ---------- 이벤트 ----------
 document.addEventListener('click', async e => {
+  if (e.target.matches('img.v')) { const o = document.createElement('div'); o.id = 'zoom'; o.innerHTML = `<img src="${e.target.src}">`; o.onclick = () => o.remove(); document.body.append(o); return; }
   const tb = e.target.closest('#tabs button'); if (tb) { tab = tb.dataset.tab; open = null; delArm = null; render(); scrollTo(0, 0); return; }
   const el = e.target.closest('[data-act]'); if (!el) return;
   const act = el.dataset.act, v = el.dataset.v, k = el.closest('[data-k]')?.dataset.k;
@@ -265,7 +281,7 @@ $('#fileIn').addEventListener('change', async e => {
   try {
     const j = JSON.parse(await f.text());
     if (j.kind === 'trip-backup') { st = Object.assign(st, j.st); if (j.data) data = j.data; toast('백업 복원 완료'); }
-    else if (Array.isArray(j.days)) { data = j; toast('일정 파일 불러옴: ' + (j.version || '')); }
+    else if (Array.isArray(j.days)) { const n = await importTickets(j); data = j; toast('일정 파일 불러옴' + (n ? ` · 표 ${n}장` : '')); }
     else throw new Error('모르는 파일');
     localStorage.setItem(LS_DATA, JSON.stringify(data)); save(); tab = 'today'; render();
   } catch (err) { toast('불러오기 실패: ' + err.message); }
