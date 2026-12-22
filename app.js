@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v6';
+const APP_VER = 'v7';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -81,6 +81,7 @@ function md(src) {
   return `<div class="md">${out.join('')}</div>`;
 }
 let moreOpen = {};
+let openDays = null; // 일정 탭에서 펼친 날짜 (다시 그려도 유지)
 
 // ---------- 화면 ----------
 function render() {
@@ -89,7 +90,9 @@ function render() {
   tick();
   const v = $('#view');
   if (!data && tab !== 'book') { v.innerHTML = emptyView(); return; }
+  const y = scrollY;
   v.innerHTML = { today: todayView, plan: planView, book: bookView, money: moneyView }[tab]();
+  scrollTo(0, y); // 버튼 눌러도 보던 위치 그대로
   if (tab === 'book') loadVoucherList();
   if (tab === 'money') calc();
 }
@@ -158,7 +161,8 @@ function backupNag() {
 }
 function planView() {
   const td = todayDay();
-  return data.days.map(d => `<details ${d === td || open?.startsWith(d.date) ? 'open' : ''}>
+  if (!openDays) openDays = new Set(td ? [td.date] : []);
+  return data.days.map(d => `<details data-date="${d.date}" ${openDays.has(d.date) ? 'open' : ''}>
     <summary>${esc(d.date.slice(5).replace('-', '/'))} ${esc(d.city)} · ${esc(d.title)}</summary>
     ${dayExtras(d)}${visible(d).map(it => itemHtml(d, it)).join('')}</details>`).join('');
 }
@@ -307,6 +311,10 @@ document.addEventListener('click', async e => {
   else if (act === 'showv') { shown[v] = !shown[v]; delArm = null; loadVoucherList(); }
   else if (act === 'delv') { if (delArm !== v) { delArm = v; loadVoucherList(); return; } await vTx('readwrite', s => s.delete(v)); delArm = null; loadVoucherList(); }
 });
+document.addEventListener('toggle', e => {
+  const dd = e.target.dataset?.date; if (!dd || !openDays) return;
+  e.target.open ? openDays.add(dd) : openDays.delete(dd);
+}, true);
 document.addEventListener('change', e => {
   if (e.target.dataset.act === 'chk') { const k = e.target.dataset.k; e.target.checked ? st.chk[k] = true : delete st.chk[k]; save(); }
   if (e.target.dataset.act === 'memo') { const k = e.target.closest('[data-k]').dataset.k; const t = e.target.value.trim(); t ? st.memo[k] = t : delete st.memo[k]; save(); }
