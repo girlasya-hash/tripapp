@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v4';
+const APP_VER = 'v5';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -52,6 +52,33 @@ function until(ms, d) {
 const placeUrl = a => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(a);
 const mapUrl = a => 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(a);
 
+// 상세 계획(마크다운 일부만): 제목, 표, 글머리, 굵게, 링크
+function inline(t) {
+  return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+}
+function md(src) {
+  const out = []; let tbl = null;
+  const flush = () => { if (tbl) { out.push('<div class="tw"><table>' + tbl.map((r, i) => '<tr>' + r.map(c => i ? `<td>${inline(c)}</td>` : `<th>${inline(c)}</th>`).join('') + '</tr>').join('') + '</table></div>'); tbl = null; } };
+  for (const raw of src.split('\n')) {
+    const line = raw.trimEnd();
+    if (/^\s*\|/.test(line)) {
+      const cells = line.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+      if (cells.every(c => /^:?-+:?$/.test(c))) continue;
+      (tbl = tbl || []).push(cells); continue;
+    }
+    flush();
+    if (!line.trim()) continue;
+    let m;
+    if ((m = line.match(/^#{1,6}\s+(.*)/))) out.push(`<h3>${inline(m[1])}</h3>`);
+    else if ((m = line.match(/^(\s*)[-*]\s+(.*)/))) out.push(`<div class="li" style="margin-left:${Math.min(m[1].length, 6) * 6}px">• ${inline(m[2])}</div>`);
+    else if (line.trim() === '---') out.push('<hr>');
+    else out.push(`<p>${inline(line)}</p>`);
+  }
+  flush();
+  return `<div class="md">${out.join('')}</div>`;
+}
+let moreOpen = {};
+
 // ---------- 화면 ----------
 function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
@@ -93,6 +120,7 @@ function dayExtras(d) {
   const p = st.plan[d.date] || (d.plans && d.plans[0]);
   return `${d.plans ? `<div class="seg" data-date="${d.date}">${d.plans.map(x => `<button data-act="plan" data-v="${x}" class="${x === p ? 'on' : ''}">${x}안</button>`).join('')}</div>` : ''}
    <div class="mut">☀️ ${esc(d.sun || '')}</div>
+   ${d.more ? `<div class="btns"><button data-act="more" data-v="${d.date}">${moreOpen[d.date] ? '상세 계획 접기' : '더보기 (상세 계획)'}</button></div>${moreOpen[d.date] ? md(d.more) : ''}` : ''}
    ${d.weather ? `<div class="btns"><a class="pill" target="_blank" rel="noopener" href="https://forecast.weather.gov/MapClick.php?lat=${d.weather.lat}&lon=${d.weather.lon}">날씨 (인터넷 필요)</a></div>` : ''}
    ${(d.checklist || []).length ? `<h2>챙길 것</h2>${d.checklist.map((c, i) => {
      const ck = `${d.date}|${c}`;
@@ -144,6 +172,7 @@ function bookView() {
     h += `<h2>긴급 연락처</h2>` + (data.contacts || []).map(c => `<div class="item"><div class="row"><span>${esc(c.name)}</span></div>
       <div class="detail" style="margin-left:0">${c.tel ? `<a class="pill" href="tel:${esc(c.tel.replace(/[^+\d]/g, ''))}">${esc(c.tel)} 전화</a>` : `<span class="mut">${esc(c.note || '')}</span>`}</div></div>`).join('');
   }
+  if (data?.notes?.length) h += `<h2>여행 메모</h2>` + data.notes.map((n, i) => `<div class="card"><button class="btn" data-act="note" data-v="${i}">${moreOpen['n' + i] ? '접기' : '보기'}</button> <b>${esc(n.title)}</b>${moreOpen['n' + i] ? md(n.md) : ''}</div>`).join('');
   h += `<h2>설정·백업</h2><div class="card">
    <div class="mut">일정 파일: ${esc(data?.version || '없음')} · 앱 ${APP_VER}</div>
    <div class="btns"><button data-act="loadfile">일정 파일 / 백업 불러오기</button>
@@ -253,6 +282,8 @@ document.addEventListener('click', async e => {
   const act = el.dataset.act, v = el.dataset.v, k = el.closest('[data-k]')?.dataset.k;
   if (act === 'toggle') { open = open === k ? null : k; render(); }
   else if (act === 'mark' || act === 'marknext') { const kk = act === 'marknext' ? el.dataset.k : k; st.mark[kk] === v ? delete st.mark[kk] : st.mark[kk] = v; save(); render(); }
+  else if (act === 'more') { moreOpen[v] = !moreOpen[v]; render(); }
+  else if (act === 'note') { moreOpen['n' + v] = !moreOpen['n' + v]; render(); }
   else if (act === 'plan') { st.plan[el.closest('.seg').dataset.date] = v; save(); render(); }
   else if (act === 'copy') { try { await navigator.clipboard.writeText(v); toast('복사했어: ' + v); } catch { toast(v); } }
   else if (act === 'loadfile') $('#fileIn').click();
