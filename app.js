@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v11';
+const APP_VER = 'v12';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -123,6 +123,9 @@ function weatherCard(d) {
   return `<div class="card"><div class="mut">🌤 ${esc(d.city)} ${d.date.slice(5).replace('-', '/')} 날씨 · ${fmtAt(w.at)} 받음${navigator.onLine ? '' : ' (오프라인)'}</div><div>${line}</div><div class="btns">${link}</div></div>`;
 }
 
+// 그 자리에서 쓸 영어 표현 [영어, 뜻]
+const phrases = (en, open) => en?.length ? `<details class="en" ${open ? 'open' : ''}><summary>💬 영어 표현 ${en.length}</summary>${en.map(([e, k]) => `<div class="enl"><b>${esc(e)}</b><span class="mut">${esc(k || '')}</span></div>`).join('')}</details>` : '';
+
 // ---------- 화면 ----------
 function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
@@ -152,6 +155,7 @@ function itemHtml(d, it, showDate) {
    ${isOpen ? `<div class="detail">
      ${showDate ? `<div class="mut">${esc(d.date)} · ${esc(d.city)}</div>` : ''}
      ${it.note ? `<div>${esc(it.note)}</div>` : ''}
+     ${phrases(it.en, true)}
      ${it.addr ? `<div class="mut">${esc(it.addr)}</div>` : ''}
      <div class="btns">
        ${it.addr ? `<a class="pill" href="${mapUrl(it.addr)}" target="_blank" rel="noopener">길찾기</a>` : ''}
@@ -180,6 +184,7 @@ function todayView() {
       <div class="big">${esc(n.it.t)}</div>${n.it.est ? '<div class="mut">시각은 추정</div>' : ''}${n.it.tz && n.it.tz !== n.d.tz ? `<div class="mut">${n.it.tz === 'KST' ? '한국' : n.it.tz === 'ET' ? '뉴욕' : 'LA'} 시간</div>` : ''}<div class="title">${esc(n.it.title)}</div>
       <div class="ok">${until(abs(n.d, n.it) - Date.now(), n.d)}</div>
       ${n.it.note ? `<div>${esc(n.it.note)}</div>` : ''}
+      ${phrases(n.it.en)}
       <div class="btns">${n.it.addr ? `<a class="pill" href="${mapUrl(n.it.addr)}" target="_blank" rel="noopener">길찾기</a>` : ''}
       <button data-act="marknext" data-k="${esc(key(n.d, n.it))}" data-v="done">완료</button>
       <button data-act="marknext" data-k="${esc(key(n.d, n.it))}" data-v="skip">건너뛰기</button></div></div>`;

@@ -39,3 +39,5 @@ a.tlink{color:var(--acc);text-decoration:underline;text-underline-offset:3px}
 .md{font-size:16px;margin:8px 0;padding:10px 12px;border-left:3px solid var(--acc);background:var(--card);border-radius:8px}
 .md h3{font-size:18px;margin:14px 0 6px}.md p{margin:6px 0}.md .li{margin:3px 0}.md hr{border:0;border-top:1px solid var(--line)}
 .tw{overflow-x:auto;margin:8px 0}.tw table{font-size:14px;min-width:100%}.tw td,.tw th{vertical-align:top;min-width:70px}
+.en{margin-top:8px}.en summary{font-weight:700;color:var(--acc);padding:4px 0;cursor:pointer}
+.enl{padding:6px 0;border-top:1px dashed var(--line)}.enl b{display:block;font-size:17px}.enl .mut{font-size:15px}
