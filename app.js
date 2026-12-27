@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v15';
+const APP_VER = 'v16';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -208,12 +208,21 @@ function todayView() {
       <button data-act="marknext" data-k="${esc(key(n.d, n.it))}" data-v="done">완료</button>
       <button data-act="marknext" data-k="${esc(key(n.d, n.it))}" data-v="skip">건너뛰기</button></div></div>`;
   } else h += `<div class="card"><b>남은 일정이 없어.</b></div>`;
-  const d = td || n?.d;
-  if (d) {
-    h += weatherCard(d);
-    h += `<h1>${esc(d.date.slice(5).replace('-', '/'))} ${esc(d.title)}</h1>${dayExtras(d)}<h2>${td ? '오늘' : '그날'} 일정</h2>`;
-    h += visible(d).map(it => itemHtml(d, it)).join('');
-  }
+  const base = td || n?.d;
+  if (!base) return h + backupNag();
+  const days = data.days, bi = days.indexOf(base);
+  let vi = viewDate ? days.findIndex(x => x.date === viewDate) : bi;
+  if (vi < 0) { viewDate = null; vi = bi; }
+  const d = days[vi], away = vi !== bi;
+  const wd = new Date(d.date + 'T12:00:00').toLocaleDateString('ko-KR', { weekday: 'short' });
+  const lab = d === td ? '오늘' : away ? (vi > bi ? `${vi - bi}일 뒤` : `${bi - vi}일 전`) : '다음 일정 날';
+  h += `<div class="daynav"><button data-act="day" data-v="-1" ${vi ? '' : 'disabled'}>◀ 이전 날</button>
+    <div class="dn"><div class="dd">${esc(d.date.slice(5).replace('-', '/'))} (${wd})</div><div class="${away ? 'warn' : 'ok'}">${lab}</div></div>
+    <button data-act="day" data-v="1" ${vi < days.length - 1 ? '' : 'disabled'}>다음 날 ▶</button></div>`;
+  if (away) h += `<div class="btns" style="justify-content:center"><button class="btn pri" data-act="day" data-v="0">오늘로 돌아가기</button></div>`;
+  else h += weatherCard(d);
+  h += `<h1>${esc(d.city)} · ${esc(d.title)}</h1>${dayExtras(d)}<h2>${d === td ? '오늘' : '그날'} 일정</h2>`;
+  h += visible(d).map(it => itemHtml(d, it)).join('');
   return h + backupNag();
 }
 function backupNag() {
@@ -316,7 +325,7 @@ function idb() {
   });
 }
 async function vTx(mode, fn) { const db = await idb(); return new Promise((res, rej) => { const t = db.transaction('v', mode); const s = t.objectStore('v'); const out = fn(s); t.oncomplete = () => res(out.result ?? out); t.onerror = () => rej(t.error); }); }
-let addFor = null, shown = {};
+let viewDate = null; let addFor = null, shown = {};
 async function loadVoucherList() {
   const all = await vTx('readonly', s => s.getAll());
   document.querySelectorAll('.vlist').forEach(el => {
@@ -363,11 +372,17 @@ document.addEventListener('click', async e => {
   const gm = e.target.closest('a.gm');
   if (gm) { e.preventDefault(); openMap(gm.dataset.kind, gm.dataset.a, gm.href, gm.dataset.ll); return; } // 지도만 열고 펼치지 않음
   if (e.target.matches('img.v')) { const o = document.createElement('div'); o.id = 'zoom'; o.innerHTML = `<img src="${e.target.src}">`; o.onclick = () => o.remove(); document.body.append(o); return; }
-  const tb = e.target.closest('#tabs button'); if (tb) { tab = tb.dataset.tab; open = null; delArm = null; render(); scrollTo(0, 0); return; }
+  const tb = e.target.closest('#tabs button'); if (tb) { tab = tb.dataset.tab; open = null; viewDate = null; delArm = null; render(); scrollTo(0, 0); return; }
   const el = e.target.closest('[data-act]'); if (!el) return;
   const act = el.dataset.act, v = el.dataset.v, k = el.closest('[data-k]')?.dataset.k;
   if (act === 'toggle') { open = open === k ? null : k; render(); }
   else if (act === 'mark' || act === 'marknext') { const kk = act === 'marknext' ? el.dataset.k : k; st.mark[kk] === v ? delete st.mark[kk] : st.mark[kk] = v; save(); render(); }
+  else if (act === 'day') {
+    const days = data.days, base = todayDay() || nextItem()?.d, bi = days.indexOf(base);
+    const cur = viewDate ? days.findIndex(x => x.date === viewDate) : bi;
+    const ni = +v === 0 ? bi : Math.max(0, Math.min(days.length - 1, cur + +v));
+    viewDate = ni === bi ? null : days[ni].date; open = null; render(); scrollTo(0, 0);
+  }
   else if (act === 'more') { moreOpen[v] = !moreOpen[v]; render(); }
   else if (act === 'note') { moreOpen['n' + v] = !moreOpen['n' + v]; render(); }
   else if (act === 'plan') { st.plan[el.closest('.seg').dataset.date] = v; save(); render(); }

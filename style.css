@@ -41,3 +41,7 @@ a.tlink{color:var(--acc);text-decoration:underline;text-underline-offset:3px}
 .tw{overflow-x:auto;margin:8px 0}.tw table{font-size:14px;min-width:100%}.tw td,.tw th{vertical-align:top;min-width:70px}
 .en{margin-top:8px}.en summary{font-weight:700;color:var(--acc);padding:4px 0;cursor:pointer}
 .enl{padding:6px 0;border-top:1px dashed var(--line)}.enl b{display:block;font-size:17px}.enl .mut{font-size:15px}
+.daynav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 0 6px}
+.daynav button{padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card,transparent);color:inherit;font-size:15px;white-space:nowrap}
+.daynav button:disabled{opacity:.3}
+.daynav .dn{text-align:center}.daynav .dd{font-size:26px;font-weight:800;line-height:1.1}
