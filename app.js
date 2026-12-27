@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v12';
+const APP_VER = 'v13';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -54,6 +54,20 @@ function until(ms, d) {
 }
 const placeUrl = a => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(a);
 const mapUrl = a => 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(a);
+// 아이폰에서는 구글맵 앱을 바로 염(오프라인 지도 사용 가능). 앱이 안 열리면 1.5초 뒤 웹 주소로.
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+const gmApp = (kind, a) => kind === 'dir' ? 'comgooglemaps://?daddr=' + encodeURIComponent(a) : 'comgooglemaps://?q=' + encodeURIComponent(a);
+function openMap(kind, a, web) {
+  if (!IOS) { window.open(web, '_blank', 'noopener'); return; }
+  let left = false;
+  const onHide = () => { if (document.visibilityState === 'hidden') left = true; };
+  document.addEventListener('visibilitychange', onHide);
+  location.href = gmApp(kind, a);
+  setTimeout(() => {
+    document.removeEventListener('visibilitychange', onHide);
+    if (!left && document.visibilityState === 'visible') window.open(web, '_blank', 'noopener');
+  }, 1500);
+}
 
 // 상세 계획(마크다운 일부만): 제목, 표, 글머리, 굵게, 링크
 function inline(t) {
@@ -151,14 +165,14 @@ function emptyView() {
 function itemHtml(d, it, showDate) {
   const k = key(d, it), m = st.mark[k], isOpen = open === k;
   return `<div class="item ${m || ''}" data-k="${esc(k)}">
-   <div class="row" data-act="toggle">${it.addr ? `<a class="t tlink" href="${placeUrl(it.addr)}" target="_blank" rel="noopener">${esc(it.t)}</a>` : `<span class="t">${esc(it.t)}</span>`}<span>${esc(it.title)}${it.plan ? ` <span class="mut">${esc(it.plan)}안</span>` : ''}${it.est ? ' <span class="mut">(시각 추정)</span>' : ''}${it.tz && it.tz !== d.tz ? ` <span class="mut">(${it.tz === 'KST' ? '한국' : it.tz === 'ET' ? '뉴욕' : 'LA'} 시간)</span>` : ''}</span></div>
+   <div class="row" data-act="toggle">${it.addr ? `<a class="t tlink gm" data-kind="q" data-a="${esc(it.addr)}" href="${placeUrl(it.addr)}" target="_blank" rel="noopener">${esc(it.t)}</a>` : `<span class="t">${esc(it.t)}</span>`}<span>${esc(it.title)}${it.plan ? ` <span class="mut">${esc(it.plan)}안</span>` : ''}${it.est ? ' <span class="mut">(시각 추정)</span>' : ''}${it.tz && it.tz !== d.tz ? ` <span class="mut">(${it.tz === 'KST' ? '한국' : it.tz === 'ET' ? '뉴욕' : 'LA'} 시간)</span>` : ''}</span></div>
    ${isOpen ? `<div class="detail">
      ${showDate ? `<div class="mut">${esc(d.date)} · ${esc(d.city)}</div>` : ''}
      ${it.note ? `<div>${esc(it.note)}</div>` : ''}
      ${phrases(it.en, true)}
      ${it.addr ? `<div class="mut">${esc(it.addr)}</div>` : ''}
      <div class="btns">
-       ${it.addr ? `<a class="pill" href="${mapUrl(it.addr)}" target="_blank" rel="noopener">길찾기</a>` : ''}
+       ${it.addr ? `<a class="pill gm" data-kind="dir" data-a="${esc(it.addr)}" href="${mapUrl(it.addr)}" target="_blank" rel="noopener">길찾기</a>` : ''}
        <button data-act="mark" data-v="done">${m === 'done' ? '완료 취소' : '완료'}</button>
        <button data-act="mark" data-v="skip">${m === 'skip' ? '건너뛰기 취소' : '건너뛰기'}</button>
      </div>
@@ -185,7 +199,7 @@ function todayView() {
       <div class="ok">${until(abs(n.d, n.it) - Date.now(), n.d)}</div>
       ${n.it.note ? `<div>${esc(n.it.note)}</div>` : ''}
       ${phrases(n.it.en)}
-      <div class="btns">${n.it.addr ? `<a class="pill" href="${mapUrl(n.it.addr)}" target="_blank" rel="noopener">길찾기</a>` : ''}
+      <div class="btns">${n.it.addr ? `<a class="pill gm" data-kind="dir" data-a="${esc(n.it.addr)}" href="${mapUrl(n.it.addr)}" target="_blank" rel="noopener">길찾기</a>` : ''}
       <button data-act="marknext" data-k="${esc(key(n.d, n.it))}" data-v="done">완료</button>
       <button data-act="marknext" data-k="${esc(key(n.d, n.it))}" data-v="skip">건너뛰기</button></div></div>`;
   } else h += `<div class="card"><b>남은 일정이 없어.</b></div>`;
@@ -334,7 +348,8 @@ function toast(msg) { const t = document.createElement('div'); t.className = 'ca
 
 // ---------- 이벤트 ----------
 document.addEventListener('click', async e => {
-  if (e.target.closest('a.tlink')) return; // 시각 링크는 지도만 열고 펼치지 않음
+  const gm = e.target.closest('a.gm');
+  if (gm) { e.preventDefault(); openMap(gm.dataset.kind, gm.dataset.a, gm.href); return; } // 지도만 열고 펼치지 않음
   if (e.target.matches('img.v')) { const o = document.createElement('div'); o.id = 'zoom'; o.innerHTML = `<img src="${e.target.src}">`; o.onclick = () => o.remove(); document.body.append(o); return; }
   const tb = e.target.closest('#tabs button'); if (tb) { tab = tb.dataset.tab; open = null; delArm = null; render(); scrollTo(0, 0); return; }
   const el = e.target.closest('[data-act]'); if (!el) return;
