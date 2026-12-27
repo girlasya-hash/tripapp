@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v19';
+const APP_VER = 'v20';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -205,6 +205,7 @@ function todayView() {
       ${n.it.note ? `<div>${esc(n.it.note)}</div>` : ''}
       ${phrases(n.it.en)}
       <div class="btns">${n.it.addr ? `<a class="pill gm" data-kind="dir" data-a="${esc(n.it.addr)}" data-ll="${esc(n.it.ll || '')}" href="${mapUrl(n.it.addr)}" target="_blank" rel="noopener">길찾기</a>` : ''}
+      ${n.it.bk && data.bookings.some(b => b.id === n.it.bk) ? `<button class="btn pri" data-act="gobk" data-v="${esc(n.it.bk)}">🎫 표·예약번호</button>` : ''}
       <button data-act="marknext" data-k="${esc(key(n.d, n.it))}" data-v="done">완료</button>
       <button data-act="marknext" data-k="${esc(key(n.d, n.it))}" data-v="skip">건너뛰기</button></div></div>`;
   } else h += `<div class="card"><b>남은 일정이 없어.</b></div>`;
@@ -278,7 +279,7 @@ function bookView() {
   let h = `<h1>예약·표</h1><p class="mut">번호를 누르면 복사돼. 표 사진·PDF는 이 폰에만 저장돼서 신호 없어도 열려. 표 그림을 누르면 화면 가득 커져 (폰 가로로 돌리면 더 큼).</p>`;
   if (data) {
     let lastD = '';
-    h += sortedBookings().map(b => { const hd = b._d !== lastD ? `<h2 class="bdate">${esc(b._lab)}</h2>` : ''; lastD = b._d;
+    h += sortedBookings().map(b => { const hd = b._d !== lastD ? `<h2 class="bdate" data-d="${esc(b._d)}">${esc(b._lab)}</h2>` : ''; lastD = b._d;
      if (b.id === '_esim') return hd + `<div class="card"><b>📶 eSIM 설치·유의사항</b><div class="vlist" data-for="_esim"></div>${md(esimMd())}</div>`;
      return hd + `<div class="card" data-id="${esc(b.id)}">
      <div class="mut">${esc(b.date || '')}</div><b>${esc(b.title)}</b>
@@ -330,7 +331,7 @@ function moneyView() {
   ${Object.keys(day).length ? `<h2>날짜별</h2><div class="card"><table><tr><th>날짜</th><th class="r">달러</th><th class="r">원화</th></tr>${Object.keys(day).sort().reverse().map(k => `<tr class="${k === today ? 'ok' : ''}"><td>${k.slice(5).replace('-', '/')}</td><td class="r">${usd(day[k].usd)}</td><td class="r">${won(day[k].krw)}</td></tr>`).join('')}</table></div>` : ''}
   <h2>팁·세금 계산</h2><div class="card">
    <input type="number" inputmode="decimal" id="cPrice" placeholder="메뉴 가격 $ (세전)">
-   <select id="cTax" style="margin-top:8px">${(data.taxPresets || []).map(t => `<option value="${t.rate}">${esc(t.name)} ${t.rate}%</option>`).join('')}<option value="0">세금 없음</option></select>
+   <select id="cTax" style="margin-top:8px">${(() => { const d = todayDay() || nextItem()?.d, want = d?.tax || d?.city || ''; const ps = data.taxPresets || []; const pick = ps.find(t => t.name === want) || ps.find(t => want.includes(t.name)); return ps.map(t => `<option value="${t.rate}"${t === pick ? ' selected' : ''}>${esc(t.name)} ${t.rate}%</option>`).join(''); })()}<option value="0">세금 없음</option></select>
    <div class="seg" id="cTip">${[0, 15, 18, 20].map(p => `<button data-act="tip" data-v="${p}" class="${(st.tip ?? 20) === p ? 'on' : ''}">${p ? p + '%' : '팁 없음'}</button>`).join('')}</div>
    <div id="cOut" class="mut"></div></div>
   <h2>환율</h2><div class="card"><div class="mut">${st.rateMode === 'manual' ? '직접 넣은 환율 사용 중 (자동으로 안 바뀜)' : `자동 · ${st.rateAt ? fmtAt(st.rateAt) + ' 받음' : '아직 못 받음 (파일 값 사용)'}${navigator.onLine ? '' : ' · 오프라인'}`}</div>
@@ -358,18 +359,19 @@ function idb() {
   });
 }
 async function vTx(mode, fn) { const db = await idb(); return new Promise((res, rej) => { const t = db.transaction('v', mode); const s = t.objectStore('v'); const out = fn(s); t.oncomplete = () => res(out.result ?? out); t.onerror = () => rej(t.error); }); }
-let viewDate = null; let addFor = null, shown = { '_esim-pkg0': true };
+let viewDate = null, focusBk = null, scrollTarget = null; let addFor = null, shown = { '_esim-pkg0': true };
 async function loadVoucherList() {
   const all = await vTx('readonly', s => s.getAll());
   document.querySelectorAll('.vlist').forEach(el => {
     const mine = all.filter(v => v.bid === el.dataset.for);
     el.innerHTML = mine.map(v => {
-      const on = shown[v.id];
+      const on = shown[v.id] ?? (v.bid === focusBk);
       let body = '';
       if (on) { const u = URL.createObjectURL(v.blob); body = v.type.startsWith('image/') ? `<img class="v" src="${u}">` : `<iframe class="v" src="${u}"></iframe><a class="pill" href="${u}" target="_blank">크게 열기</a>`; }
       return `<div class="btns"><button data-act="showv" data-v="${v.id}">${on ? '닫기' : '📄 ' + esc(v.name)}</button>${on ? `<button data-act="delv" data-v="${v.id}">${delArm === v.id ? '정말 삭제' : '삭제'}</button>` : ''}</div>${body}`;
     }).join('');
   });
+  if (scrollTarget) { const t = document.querySelector(scrollTarget); scrollTarget = null; if (t) t.scrollIntoView({ block: 'start' }); }
   if (navigator.storage?.persisted) navigator.storage.persisted().then(p => { const e = $('#persist'); if (e) e.textContent = p ? '이 폰 저장공간 보호: 켜짐' : '저장공간 보호: 아이폰이 허락 안 함 (백업 꼭 하기)'; });
 }
 
@@ -411,11 +413,14 @@ document.addEventListener('click', async e => {
   const gm = e.target.closest('a.gm');
   if (gm) { e.preventDefault(); openMap(gm.dataset.kind, gm.dataset.a, gm.href, gm.dataset.ll); return; } // 지도만 열고 펼치지 않음
   if (e.target.matches('img.v')) { const o = document.createElement('div'); o.id = 'zoom'; o.innerHTML = `<img src="${e.target.src}">`; if (e.target.naturalHeight > e.target.naturalWidth * 1.6) o.className = 'tall'; o.onclick = () => o.remove(); document.body.append(o); return; }
-  const tb = e.target.closest('#tabs button'); if (tb) { tab = tb.dataset.tab; open = null; viewDate = null; delArm = null; render(); scrollTo(0, 0); return; }
+  const tb = e.target.closest('#tabs button'); if (tb) { tab = tb.dataset.tab; open = null; viewDate = null; delArm = null; focusBk = null;
+    if (tab === 'book' && data) { const td = (todayDay() || nextItem()?.d)?.date; const h = td && [...data.days].map(d => d.date).filter(x => x >= td); scrollTarget = h ? h.map(x => `h2.bdate[data-d="${x}"]`).join(',') : null; }
+    render(); scrollTo(0, 0); return; }
   const el = e.target.closest('[data-act]'); if (!el) return;
   const act = el.dataset.act, v = el.dataset.v, k = el.closest('[data-k]')?.dataset.k;
   if (act === 'toggle') { open = open === k ? null : k; render(); }
   else if (act === 'mark' || act === 'marknext') { const kk = act === 'marknext' ? el.dataset.k : k; st.mark[kk] === v ? delete st.mark[kk] : st.mark[kk] = v; save(); render(); }
+  else if (act === 'gobk') { tab = 'book'; focusBk = v; open = null; scrollTarget = `.card[data-id="${v}"]`; render(); }
   else if (act === 'day') {
     const days = data.days, base = todayDay() || nextItem()?.d, bi = days.indexOf(base);
     const cur = viewDate ? days.findIndex(x => x.date === viewDate) : bi;
