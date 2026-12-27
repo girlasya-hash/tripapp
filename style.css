@@ -46,3 +46,4 @@ a.tlink{color:var(--acc);text-decoration:underline;text-underline-offset:3px}
 .daynav button:disabled{opacity:.3}
 .daynav .dn{text-align:center}.daynav .dd{font-size:26px;font-weight:800;line-height:1.1}
 .bdate{font-size:17px;margin:18px 0 6px;color:var(--mut,#888)}
+#zoom.tall{display:block;overflow-y:auto;-webkit-overflow-scrolling:touch}#zoom.tall img{height:auto}

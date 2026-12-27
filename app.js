@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v18';
+const APP_VER = 'v19';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -279,7 +279,7 @@ function bookView() {
   if (data) {
     let lastD = '';
     h += sortedBookings().map(b => { const hd = b._d !== lastD ? `<h2 class="bdate">${esc(b._lab)}</h2>` : ''; lastD = b._d;
-     if (b.id === '_esim') return hd + `<div class="card"><b>📶 eSIM 설치·유의사항</b>${md(esimMd())}</div>`;
+     if (b.id === '_esim') return hd + `<div class="card"><b>📶 eSIM 설치·유의사항</b><div class="vlist" data-for="_esim"></div>${md(esimMd())}</div>`;
      return hd + `<div class="card" data-id="${esc(b.id)}">
      <div class="mut">${esc(b.date || '')}</div><b>${esc(b.title)}</b>
      ${b.code ? `<div class="code" data-act="copy" data-v="${esc(b.code)}">${esc(b.code)}</div>` : ''}
@@ -358,7 +358,7 @@ function idb() {
   });
 }
 async function vTx(mode, fn) { const db = await idb(); return new Promise((res, rej) => { const t = db.transaction('v', mode); const s = t.objectStore('v'); const out = fn(s); t.oncomplete = () => res(out.result ?? out); t.onerror = () => rej(t.error); }); }
-let viewDate = null; let addFor = null, shown = {};
+let viewDate = null; let addFor = null, shown = { '_esim-pkg0': true };
 async function loadVoucherList() {
   const all = await vTx('readonly', s => s.getAll());
   document.querySelectorAll('.vlist').forEach(el => {
@@ -384,6 +384,12 @@ async function importTickets(j) {
     }
     delete b.tickets; // 큰 이미지는 일정 저장소에 안 넣음
   }
+  for (const [i, t] of (j.esimTickets || []).entries()) {
+    const bin = Uint8Array.from(atob(t.data), c => c.charCodeAt(0));
+    await vTx('readwrite', s => s.put({ id: `_esim-pkg${i}`, bid: '_esim', name: t.name, type: t.type, blob: new Blob([bin], { type: t.type }) }));
+    n++;
+  }
+  delete j.esimTickets;
   return n;
 }
 
@@ -404,7 +410,7 @@ function toast(msg) { const t = document.createElement('div'); t.className = 'ca
 document.addEventListener('click', async e => {
   const gm = e.target.closest('a.gm');
   if (gm) { e.preventDefault(); openMap(gm.dataset.kind, gm.dataset.a, gm.href, gm.dataset.ll); return; } // 지도만 열고 펼치지 않음
-  if (e.target.matches('img.v')) { const o = document.createElement('div'); o.id = 'zoom'; o.innerHTML = `<img src="${e.target.src}">`; o.onclick = () => o.remove(); document.body.append(o); return; }
+  if (e.target.matches('img.v')) { const o = document.createElement('div'); o.id = 'zoom'; o.innerHTML = `<img src="${e.target.src}">`; if (e.target.naturalHeight > e.target.naturalWidth * 1.6) o.className = 'tall'; o.onclick = () => o.remove(); document.body.append(o); return; }
   const tb = e.target.closest('#tabs button'); if (tb) { tab = tb.dataset.tab; open = null; viewDate = null; delArm = null; render(); scrollTo(0, 0); return; }
   const el = e.target.closest('[data-act]'); if (!el) return;
   const act = el.dataset.act, v = el.dataset.v, k = el.closest('[data-k]')?.dataset.k;
