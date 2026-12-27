@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v17';
+const APP_VER = 'v18';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -244,35 +244,48 @@ function appBtns(b) {
   const list = b.apps || (b.app ? [b.app] : []);
   return list.length ? `<div class="btns">${list.map(a => `<a class="pill" href="${esc(a.url)}"${/^https?:/.test(a.url) ? ' target="_blank" rel="noopener"' : ''}>${esc(a.label)}</a>`).join('')}</div>` : '';
 }
-// eSIM 안내: 일정 파일(data.esim)이 있으면 그걸, 없으면 12/30 더보기에서, 그것도 없으면 아래 기본 글
-const ESIM_MD = `**JFK 도착 후, 꼭 공항 와이파이에 연결한 상태에서**
-
-1. 설정 → 셀룰러 → 맨 아래 'eSIM 추가'
-2. 'eSIM 활성화' 화면에서 계속 → 나오는 순서대로 진행
-3. 셀룰러 데이터는 '여행용' 선택 → 완료
-4. 통신사(T-Mobile) 완료 문자가 오면 끝
-
-**유의사항**
-- 셀룰러 데이터는 '여행용'으로. 미국 번호로 통화하려면 '기본 음성 회선'도 '여행용'으로.
-- 설정 → 셀룰러 → SIMs: 한국 통신사 번호의 데이터 로밍은 반드시 OFF (안 끄면 로밍 비용이 나올 수 있음). eSIM 회선의 데이터 로밍은 반드시 ON.
-- 설정 → 셀룰러 → 셀룰러 데이터: '셀룰러 데이터 전환 허용'은 반드시 끄기.`;
+// eSIM 안내: 일정 파일의 data.esim, 없으면 그 글이 들어 있는 날의 더보기에서 꺼냄
 function esimMd() {
   if (data?.esim) return data.esim;
-  const m = data?.days?.find(d => d.date === '2026-12-30')?.more || '';
-  const a = m.indexOf('말톡 eSIM 설치'), b = m.indexOf('\n일정', a);
-  if (a >= 0 && b > a) return m.slice(a, b).replace(/^말톡 eSIM 설치 \(([^)]*)\)/, '**$1**').replace(/^eSIM 유의사항$/m, '**유의사항**');
-  return ESIM_MD;
+  const m = data?.days?.find(d => (d.more || '').includes('eSIM 설치'))?.more || '';
+  const a = m.search(/\S*\s?eSIM 설치/), b = m.indexOf('\n일정', a);
+  if (a >= 0 && b > a) return m.slice(a, b).replace(/^\S*\s?eSIM 설치 \(([^)]*)\)/, '**$1**').replace(/^eSIM 유의사항$/m, '**유의사항**');
+  return '';
+}
+// 예약을 날짜·시간 순으로. 정렬 기준은 b.sortAt("M/D HH:MM")이 있으면 그것, 없으면 b.date.
+// 시간 없으면 라운지 07:00 · 숙소 15:00 · 그 외 12:00. eSIM 안내는 그 글이 있는 날의 첫 숙소 바로 앞.
+function sortedBookings() {
+  const wd = ['일', '월', '화', '수', '목', '금', '토'];
+  const iso = (mo, dd) => { const md = `-${String(mo).padStart(2, '0')}-${String(dd).padStart(2, '0')}`; return data.days.find(d => d.date.endsWith(md))?.date || '9999' + md; };
+  const list = data.bookings.map((b0, i) => {
+    const b = b0.dateLabel ? { ...b0, date: b0.dateLabel } : b0;
+    const sd = String(b0.sortAt || b0.date || ''), m = sd.match(/(\d{1,2})\/(\d{1,2})/), tm = sd.match(/(\d{1,2}):(\d{2})/);
+    if (!m) return { ...b, _d: '9999', _lab: '날짜 없음', _k: '9999' + i };
+    const ds = iso(+m[1], +m[2]);
+    const t = tm ? tm[1].padStart(2, '0') + tm[2] : /라운지/.test(b.title) ? '0700' : /호텔|Hotel|Inn|Motel/i.test(b.title) ? '1500' : '1200';
+    return { ...b, _d: ds, _lab: `${+m[1]}/${+m[2]} (${wd[new Date(ds + 'T12:00:00').getDay()]})`, _k: ds + t + String(i).padStart(3, '0') };
+  }).sort((a, b) => a._k < b._k ? -1 : 1);
+  const ed = data.days.find(d => (d.more || '').includes('eSIM 설치') || d.esim)?.date;
+  if (esimMd()) {
+    let at = list.findIndex(b => b._d === ed && /호텔|Hotel|Inn|Motel/i.test(b.title));
+    if (at < 0) at = list.findIndex(b => b._d > (ed || ''));
+    const ref = list[at] || list[list.length - 1];
+    list.splice(at < 0 ? list.length : at, 0, { id: '_esim', _d: ref?._d, _lab: ref?._lab });
+  }
+  return list;
 }
 function bookView() {
   let h = `<h1>예약·표</h1><p class="mut">번호를 누르면 복사돼. 표 사진·PDF는 이 폰에만 저장돼서 신호 없어도 열려. 표 그림을 누르면 화면 가득 커져 (폰 가로로 돌리면 더 큼).</p>`;
   if (data) {
-    h += `<div class="card"><b>📶 말톡 eSIM (미국 14일) 설치·유의사항</b>${md(esimMd())}</div>`;
-    h += data.bookings.map(b => `<div class="card" data-id="${esc(b.id)}">
+    let lastD = '';
+    h += sortedBookings().map(b => { const hd = b._d !== lastD ? `<h2 class="bdate">${esc(b._lab)}</h2>` : ''; lastD = b._d;
+     if (b.id === '_esim') return hd + `<div class="card"><b>📶 eSIM 설치·유의사항</b>${md(esimMd())}</div>`;
+     return hd + `<div class="card" data-id="${esc(b.id)}">
      <div class="mut">${esc(b.date || '')}</div><b>${esc(b.title)}</b>
      ${b.code ? `<div class="code" data-act="copy" data-v="${esc(b.code)}">${esc(b.code)}</div>` : ''}
      ${b.note ? `<div class="mut">${esc(b.note)}</div>` : ''}
      ${appBtns(b)}
-     <div class="vlist" data-for="${esc(b.id)}"></div></div>`).join('');
+     <div class="vlist" data-for="${esc(b.id)}"></div></div>`; }).join('');
     h += `<h2>새 표 넣기</h2><div class="card"><div class="mut">여행 중에 새로 받은 확인서·표 캡처를 넣을 때만 써. 넣은 표는 고른 예약 아래에 붙어.</div>
      <div class="btns"><select id="vFor">${data.bookings.map(b => `<option value="${esc(b.id)}">${esc(b.title)}</option>`).join('')}<option value="extra">기타 (예약 없음)</option></select>
      <button data-act="addv">표 고르기</button></div><div class="vlist" data-for="extra"></div></div>`;
