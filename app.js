@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v13';
+const APP_VER = 'v14';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -225,6 +225,11 @@ function planView() {
     <summary>${esc(d.date.slice(5).replace('-', '/'))} ${esc(d.city)} · ${esc(d.title)}</summary>
     ${dayExtras(d)}${visible(d).map(it => itemHtml(d, it)).join('')}</details>`).join('');
 }
+// 앱·웹으로 여는 버튼 (b.apps 여러 개, 옛 b.app 하나도 됨)
+function appBtns(b) {
+  const list = b.apps || (b.app ? [b.app] : []);
+  return list.length ? `<div class="btns">${list.map(a => `<a class="pill" href="${esc(a.url)}"${/^https?:/.test(a.url) ? ' target="_blank" rel="noopener"' : ''}>${esc(a.label)}</a>`).join('')}</div>` : '';
+}
 function bookView() {
   let h = `<h1>예약·표</h1><p class="mut">번호를 누르면 복사돼. 표 사진·PDF는 이 폰에만 저장돼서 신호 없어도 열려. 표 그림을 누르면 화면 가득 커져 (폰 가로로 돌리면 더 큼).</p>`;
   if (data) {
@@ -232,9 +237,11 @@ function bookView() {
      <div class="mut">${esc(b.date || '')}</div><b>${esc(b.title)}</b>
      ${b.code ? `<div class="code" data-act="copy" data-v="${esc(b.code)}">${esc(b.code)}</div>` : ''}
      ${b.note ? `<div class="mut">${esc(b.note)}</div>` : ''}
-     <div class="btns">${b.app ? `<a class="pill" href="${esc(b.app.url)}" target="_blank" rel="noopener">${esc(b.app.label)}</a>` : ''}
-     <button data-act="addv" data-id="${esc(b.id)}">표 추가</button></div>
+     ${appBtns(b)}
      <div class="vlist" data-for="${esc(b.id)}"></div></div>`).join('');
+    h += `<h2>새 표 넣기</h2><div class="card"><div class="mut">여행 중에 새로 받은 확인서·표 캡처를 넣을 때만 써. 넣은 표는 고른 예약 아래에 붙어.</div>
+     <div class="btns"><select id="vFor">${data.bookings.map(b => `<option value="${esc(b.id)}">${esc(b.title)}</option>`).join('')}<option value="extra">기타 (예약 없음)</option></select>
+     <button data-act="addv">표 고르기</button></div><div class="vlist" data-for="extra"></div></div>`;
     h += `<h2>긴급 연락처</h2>` + (data.contacts || []).map(c => `<div class="item"><div class="row"><span>${esc(c.name)}</span></div>
       <div class="detail" style="margin-left:0">${c.tel ? `<a class="pill" href="tel:${esc(c.tel.replace(/[^+\d]/g, ''))}">${esc(c.tel)} 전화</a>` : `<span class="mut">${esc(c.note || '')}</span>`}</div></div>`).join('');
   }
@@ -372,7 +379,7 @@ document.addEventListener('click', async e => {
   else if (act === 'rate') { const r = parseFloat($('#rateIn').value); if (r > 0) { st.rate = r; st.rateMode = 'manual'; save(); render(); toast('이 환율로 고정했어'); } }
   else if (act === 'rateAuto') { st.rateMode = 'auto'; st.rateAt = null; save(); if (!navigator.onLine) toast('인터넷 연결되면 자동으로 받아와'); autoSync(true); }
   else if (act === 'rateNet') { if (!navigator.onLine) { toast('인터넷 연결이 없어'); return; } await autoSync(true); toast(`$1 = ${won(rate())}`); }
-  else if (act === 'addv') { addFor = el.dataset.id; $('#voucherIn').click(); }
+  else if (act === 'addv') { addFor = $('#vFor')?.value || null; $('#voucherIn').click(); }
   else if (act === 'showv') { shown[v] = !shown[v]; delArm = null; loadVoucherList(); }
   else if (act === 'delv') { if (delArm !== v) { delArm = v; loadVoucherList(); return; } await vTx('readwrite', s => s.delete(v)); delArm = null; loadVoucherList(); }
 });
