@@ -48,3 +48,6 @@ a.tlink{color:var(--acc);text-decoration:underline;text-underline-offset:3px}
 .bdate{font-size:17px;margin:18px 0 6px;color:var(--mut,#888)}
 #zoom.tall{display:block;overflow-y:auto;-webkit-overflow-scrolling:touch}#zoom.tall img{height:auto}
 .plist{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}.plist:empty{display:none}.ph img.v{margin:0;aspect-ratio:1;object-fit:cover}.ph button{width:100%;margin-top:4px;padding:4px;font-size:13px}
+.read{font-size:20px;line-height:1.6}.read details{border-bottom:1px solid var(--line);padding:6px 0}.read summary{font-size:21px;font-weight:700;padding:10px 0}
+.read li{margin:6px 0}.read p{margin:10px 0}.read h1{font-size:26px}
+.read .md{font-size:20px;line-height:1.65;padding:12px 14px}.read .md .li{margin:8px 0}

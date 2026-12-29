@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v21';
+const APP_VER = 'v22';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -151,9 +151,9 @@ function render() {
   if (data?.claudeUrl) $('#claudeBtn').href = data.claudeUrl;
   tick();
   const v = $('#view');
-  if (!data && tab !== 'book') { v.innerHTML = emptyView(); return; }
+  if (!data && tab !== 'book' && tab !== 'read') { v.innerHTML = emptyView(); return; }
   const y = scrollY;
-  v.innerHTML = { today: todayView, plan: planView, book: bookView, money: moneyView }[tab]();
+  v.innerHTML = { today: todayView, plan: planView, book: bookView, money: moneyView, read: readView }[tab]();
   scrollTo(0, y); // 버튼 눌러도 보던 위치 그대로
   if (tab === 'book') loadVoucherList();
   if (document.querySelector('.plist')) loadPhotos().catch(() => {});
@@ -277,6 +277,12 @@ function sortedBookings() {
     list.splice(at < 0 ? list.length : at, 0, { id: '_esim', _d: ref?._d, _lab: ref?._lab });
   }
   return list;
+}
+// 읽을거리 (reading.js, 앱에 같이 저장돼서 오프라인으로 열림)
+function readView() {
+  const list = typeof READING !== 'undefined' ? READING : [];
+  return `<div class="read"><h1>읽을거리</h1><p class="mut">비행기나 줄 설 때 읽기. 하나에 1~2분. (추정)은 확인 못 한 거야.</p>` +
+    list.map(r => `<details data-rid="${esc(r.id)}" ${moreOpen['r' + r.id] ? 'open' : ''}><summary>${esc(r.title)}</summary>${md(r.md)}</details>`).join('') + '</div>';
 }
 function bookView() {
   let h = `<h1>예약·표</h1><p class="mut">번호를 누르면 복사돼. 표 사진·PDF는 이 폰에만 저장돼서 신호 없어도 열려. 표 그림을 누르면 화면 가득 커져 (폰 가로로 돌리면 더 큼).</p>`;
@@ -507,6 +513,7 @@ document.addEventListener('click', async e => {
   else if (act === 'delv') { if (delArm !== v) { delArm = v; loadVoucherList(); return; } await vTx('readwrite', s => s.delete(v)); delArm = null; loadVoucherList(); }
 });
 document.addEventListener('toggle', e => {
+  const rid = e.target.dataset?.rid; if (rid) { moreOpen['r' + rid] = e.target.open; return; }
   const dd = e.target.dataset?.date; if (!dd || !openDays) return;
   e.target.open ? openDays.add(dd) : openDays.delete(dd);
 }, true);
