@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v20';
+const APP_VER = 'v21';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,7 +10,7 @@ const won = n => '₩' + Math.round(n).toLocaleString('ko-KR');
 const usd = n => '$' + (Math.round(n * 100) / 100).toFixed(2);
 
 let data = load(LS_DATA, null);
-let st = Object.assign({ mark: {}, memo: {}, chk: {}, plan: {}, exp: [], method: '카드', rate: null, rateMode: 'auto', rateAt: null, wx: {}, lastBackup: null }, load(LS_ST, {}));
+let st = Object.assign({ mark: {}, memo: {}, photos: {}, chk: {}, plan: {}, exp: [], method: '카드', rate: null, rateMode: 'auto', rateAt: null, wx: {}, lastBackup: null }, load(LS_ST, {}));
 let tab = 'today', open = null;
 
 function load(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }
@@ -156,6 +156,7 @@ function render() {
   v.innerHTML = { today: todayView, plan: planView, book: bookView, money: moneyView }[tab]();
   scrollTo(0, y); // 버튼 눌러도 보던 위치 그대로
   if (tab === 'book') loadVoucherList();
+  if (document.querySelector('.plist')) loadPhotos().catch(() => {});
   if (tab === 'money') calc();
 }
 function tick() {
@@ -182,7 +183,9 @@ function itemHtml(d, it, showDate) {
        <button data-act="mark" data-v="skip">${m === 'skip' ? '건너뛰기 취소' : '건너뛰기'}</button>
      </div>
      <input type="text" placeholder="메모" value="${esc(st.memo[k] || '')}" data-act="memo" style="margin-top:8px;font-size:17px">
-   </div>` : (st.memo[k] ? `<div class="detail mut">📝 ${esc(st.memo[k])}</div>` : '')}
+     <div class="btns"><button data-act="addphoto">📷 사진 넣기</button></div>
+     <div class="plist" data-k="${esc(k)}"></div>
+   </div>` : (st.memo[k] || st.photos[k]?.length ? `<div class="detail mut">${st.memo[k] ? '📝 ' + esc(st.memo[k]) : ''}${st.photos[k]?.length ? ` 📷 ${st.photos[k].length}장` : ''}</div>` : '')}
   </div>`;
 }
 function dayExtras(d) {
@@ -238,7 +241,7 @@ function planView() {
   if (!openDays) openDays = new Set(td ? [td.date] : []);
   return data.days.map(d => `<details data-date="${d.date}" ${openDays.has(d.date) ? 'open' : ''}>
     <summary>${esc(d.date.slice(5).replace('-', '/'))} ${esc(d.city)} · ${esc(d.title)}</summary>
-    ${dayExtras(d)}${visible(d).map(it => itemHtml(d, it)).join('')}</details>`).join('');
+    ${dayExtras(d)}${visible(d).map(it => itemHtml(d, it)).join('')}</details>`).join('') + diaryView();
 }
 // 앱·웹으로 여는 버튼 (b.apps 여러 개, 옛 b.app 하나도 됨)
 function appBtns(b) {
@@ -350,6 +353,52 @@ function calc() {
   $('#cOut').innerHTML = p ? `세금 ${usd(tax)} + 팁 ${usd(tp)} (세전 기준)<div class="big" style="color:var(--fg)">${usd(tot)}</div>${won(tot * rate())}` : '팁은 세전 금액 기준으로 계산해.';
 }
 
+
+// ---------- 메모·사진 모아보기 (여행 일기) ----------
+function diaryView() {
+  const on = moreOpen.diary;
+  let h = `<div class="card" style="margin-top:16px"><button class="btn" data-act="more" data-v="diary">${on ? '접기' : '보기'}</button> <b>📔 메모·사진 모아보기</b>`;
+  if (on) {
+    let any = false;
+    for (const d of data.days) {
+      const rows = d.items.filter(it => { const k = key(d, it); return st.memo[k] || st.photos[k]?.length; });
+      if (!rows.length) continue; any = true;
+      h += `<h2 class="bdate">${esc(d.date.slice(5).replace('-', '/'))} ${esc(d.city)}</h2>` + rows.map(it => { const k = key(d, it);
+        return `<div style="margin:6px 0"><b>${esc(it.t)} ${esc(it.title)}</b>${st.memo[k] ? `<div>📝 ${esc(st.memo[k])}</div>` : ''}<div class="plist" data-k="${esc(k)}" data-ro="1"></div></div>`; }).join('');
+    }
+    h += any ? `<div class="btns"><button data-act="sharephotos">사진 전부 사진 앱에 저장하기</button></div><div class="mut">사진은 이 폰의 앱 안에만 있고 백업 파일엔 안 들어가. 가끔 위 버튼으로 사진 앱에 저장해둬.</div>`
+      : `<div class="mut" style="margin-top:8px">아직 없어. 일정을 눌러서 메모를 쓰거나 📷 사진 넣기를 눌러봐.</div>`;
+  }
+  return h + '</div>';
+}
+function pdb() {
+  return new Promise((res, rej) => { const r = indexedDB.open('trip-photos', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('p', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+}
+async function pTx(mode, fn) { const db = await pdb(); return new Promise((res, rej) => { const t = db.transaction('p', mode); const out = fn(t.objectStore('p')); t.oncomplete = () => res(out?.result); t.onerror = () => rej(t.error); }); }
+const purl = {};
+async function loadPhotos() {
+  for (const el of document.querySelectorAll('.plist')) {
+    const k = el.dataset.k, ids = st.photos[k] || [];
+    let h = '';
+    for (const id of ids) {
+      if (!purl[id]) { const r = await pTx('readonly', s => s.get(id)); if (!r) continue; purl[id] = URL.createObjectURL(r.blob); }
+      h += `<div class="ph"><img class="v" src="${purl[id]}">${el.dataset.ro ? '' : `<button data-act="delphoto" data-v="${id}">${delArm === id ? '정말 삭제' : '삭제'}</button>`}</div>`;
+    }
+    el.innerHTML = h;
+  }
+}
+// 사진을 긴 변 1600px JPEG로 줄여서 저장 (한 장 약 0.2~0.4MB)
+async function shrink(f) {
+  const u = URL.createObjectURL(f), img = new Image(); img.src = u; await img.decode();
+  const sc = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u);
+  return new Promise(r => c.toBlob(r, 'image/jpeg', 0.8));
+}
+let photoFor = null;
+
 // ---------- 표 보관함 (IndexedDB, 이 폰에만) ----------
 function idb() {
   return new Promise((res, rej) => {
@@ -420,6 +469,16 @@ document.addEventListener('click', async e => {
   const act = el.dataset.act, v = el.dataset.v, k = el.closest('[data-k]')?.dataset.k;
   if (act === 'toggle') { open = open === k ? null : k; render(); }
   else if (act === 'mark' || act === 'marknext') { const kk = act === 'marknext' ? el.dataset.k : k; st.mark[kk] === v ? delete st.mark[kk] : st.mark[kk] = v; save(); render(); }
+  else if (act === 'addphoto') { photoFor = k; $('#photoIn').click(); }
+  else if (act === 'delphoto') { if (delArm !== v) { delArm = v; loadPhotos(); return; } await pTx('readwrite', s => s.delete(v));
+    for (const kk in st.photos) { st.photos[kk] = st.photos[kk].filter(x => x !== v); if (!st.photos[kk].length) delete st.photos[kk]; }
+    delArm = null; save(); render(); }
+  else if (act === 'sharephotos') {
+    const ids = Object.values(st.photos).flat(), files = [];
+    for (const id of ids) { const r = await pTx('readonly', s => s.get(id)); if (r) files.push(new File([r.blob], `trip-${id}.jpg`, { type: 'image/jpeg' })); }
+    if (!files.length) return;
+    try { if (navigator.canShare?.({ files })) await navigator.share({ files }); else toast('이 브라우저는 한 번에 저장이 안 돼'); } catch (e) { if (e.name !== 'AbortError') toast('저장 실패: ' + e.message); }
+  }
   else if (act === 'gobk') { tab = 'book'; focusBk = v; open = null; scrollTarget = `.card[data-id="${v}"]`; render(); }
   else if (act === 'day') {
     const days = data.days, base = todayDay() || nextItem()?.d, bi = days.indexOf(base);
@@ -466,6 +525,18 @@ $('#fileIn').addEventListener('change', async e => {
     else throw new Error('모르는 파일');
     localStorage.setItem(LS_DATA, JSON.stringify(data)); save(); tab = 'today'; render();
   } catch (err) { toast('불러오기 실패: ' + err.message); }
+});
+$('#photoIn').addEventListener('change', async e => {
+  const fs = [...e.target.files]; e.target.value = ''; if (!fs.length || !photoFor) return;
+  let n = 0;
+  for (const f of fs) {
+    try {
+      const blob = await shrink(f), id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      await pTx('readwrite', s => s.put({ id, k: photoFor, blob, at: Date.now() }));
+      (st.photos[photoFor] = st.photos[photoFor] || []).push(id); n++;
+    } catch (err) { toast('사진 저장 실패: ' + err.message); }
+  }
+  save(); if (n) toast(`사진 ${n}장 저장`); render();
 });
 $('#voucherIn').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f || !addFor) return;
