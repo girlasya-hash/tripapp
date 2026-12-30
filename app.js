@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v24';
+const APP_VER = 'v25';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -329,7 +329,11 @@ function moneyView() {
    <input type="number" inputmode="decimal" id="amt" placeholder="$ 금액">
    <div class="seg">${['카드', '월렛'].map(x => `<button data-act="method" data-v="${x}" class="${st.method === x ? 'on' : ''}">${x === '카드' ? '현대카드' : '트래블월렛'}</button>`).join('')}</div>
    <div class="grid cat">${CATS.map(c => `<button class="btn" data-act="add" data-v="${c}">${c}</button>`).join('')}</div>
-   <div class="mut" style="margin-top:6px">분류를 누르면 바로 저장돼. 환율 $1 = ${won(r)}</div></div>
+   <div class="mut" style="margin-top:6px">분류를 누르면 바로 저장돼. 환율 $1 = ${won(r)}</div>
+   <details style="margin-top:10px"${moreOpen.paste ? ' open' : ''} data-paste="1"><summary class="mut">📋 Claude가 준 지출 붙여넣기</summary>
+    <textarea id="pasteIn" rows="5" placeholder="Claude가 준 글을 통째로 붙여넣어" style="width:100%;margin-top:8px;font-size:16px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg)"></textarea>
+    <div class="btns"><button class="btn pri" data-act="paste">넣기</button></div>
+    <div class="mut">같은 글을 두 번 넣어도 한 번만 들어가.</div></details></div>
   ${card >= lim ? `<div class="card warn">이번 달 현대카드 ${won(card)}. 3배 적립 한도(200만원)에 가까워. 트래블월렛으로 바꿀 때야.</div>` : ''}
   <div class="card"><div class="mut">오늘 (${today.slice(5).replace('-', '/')})</div><div class="big">${usd(td.usd)}</div><div class="mut">${won(td.krw)}</div></div>
   <div class="card"><div class="mut">여행 전체</div><div class="big">${won(tKrw)}</div><div class="mut">${usd(tUsd)}</div>
@@ -348,10 +352,26 @@ function moneyView() {
    <div class="btns"><button data-act="rate">이 값으로 고정</button>${st.rateMode === 'manual' ? '<button data-act="rateAuto">자동으로 돌리기</button>' : '<button data-act="rateNet">지금 새로 받기</button>'}</div>
    <div class="mut">이미 적은 기록은 적을 때 환율 그대로야.</div></div>
   <h2>기록</h2>${st.exp.slice().reverse().map(e => `<div class="item"><div class="row"><span class="t">${e.date.slice(5)}</span>
-   <span style="flex:1">${esc(e.cat)} · ${e.method === '카드' ? '현대카드' : '월렛'}</span><span>${usd(e.usd)}</span>
+   <span style="flex:1">${esc(e.cat)} · ${e.method === '카드' ? '현대카드' : '월렛'}${e.note ? `<div class="mut">${esc(e.note)}</div>` : ''}</span><span>${usd(e.usd)}</span>
    <button class="pill" data-act="del" data-v="${e.id}">${delArm === e.id ? '정말 삭제' : '삭제'}</button></div></div>`).join('') || '<p class="mut">아직 기록 없음</p>'}`;
 }
 let delArm = null;
+// 붙여넣기 한 줄: 지출|날짜(YYYY-MM-DD)|분류|달러|카드 또는 월렛|메모|원화(선택). 같은 줄은 같은 id라 두 번 안 들어감.
+function pasteExp(text) {
+  let add = 0, dup = 0, bad = 0;
+  for (const line of text.split('\n')) {
+    const f = line.split('|').map(x => x.trim());
+    if (f[0] !== '지출') continue;
+    const [, date, cat, u, m, note = '', w = ''] = f, usdv = parseFloat(u), krwv = parseFloat(w.replace(/[^\d.]/g, ''));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !CATS.includes(cat) || !(usdv > 0) || !['카드', '월렛'].includes(m)) { bad++; continue; }
+    let h = 0; for (const c of [date, cat, usdv.toFixed(2), m, note].join('|')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    const id = 'p' + h.toString(36);
+    if (st.exp.some(e => e.id === id)) { dup++; continue; }
+    st.exp.push({ id, date, usd: usdv, krw: krwv > 0 ? krwv : usdv * rate(), cat, method: m, note }); add++;
+  }
+  st.exp.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  save(); return { add, dup, bad };
+}
 function calc() {
   const p = parseFloat($('#cPrice')?.value) || 0, tx = parseFloat($('#cTax')?.value) || 0, tip = st.tip ?? 20;
   if (!$('#cOut')) return;
@@ -485,6 +505,7 @@ document.addEventListener('click', async e => {
     if (!files.length) return;
     try { if (navigator.canShare?.({ files })) await navigator.share({ files }); else toast('이 브라우저는 한 번에 저장이 안 돼'); } catch (e) { if (e.name !== 'AbortError') toast('저장 실패: ' + e.message); }
   }
+  else if (act === 'paste') { const r = pasteExp($('#pasteIn').value); moreOpen.paste = false; render(); toast(`${r.add}건 넣었어` + (r.dup ? ` · ${r.dup}건은 이미 있어서 뺐어` : '') + (r.bad ? ` · ${r.bad}줄은 못 읽었어` : '')); }
   else if (act === 'gobk') { tab = 'book'; focusBk = v; open = null; scrollTarget = `.card[data-id="${v}"]`; render(); }
   else if (act === 'day') {
     const days = data.days, base = todayDay() || nextItem()?.d, bi = days.indexOf(base);
@@ -513,6 +534,7 @@ document.addEventListener('click', async e => {
   else if (act === 'delv') { if (delArm !== v) { delArm = v; loadVoucherList(); return; } await vTx('readwrite', s => s.delete(v)); delArm = null; loadVoucherList(); }
 });
 document.addEventListener('toggle', e => {
+  if (e.target.dataset?.paste) { moreOpen.paste = e.target.open; return; }
   const rid = e.target.dataset?.rid; if (rid) { moreOpen['r' + rid] = e.target.open; return; }
   const dd = e.target.dataset?.date; if (!dd || !openDays) return;
   e.target.open ? openDays.add(dd) : openDays.delete(dd);
