@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v27';
+const APP_VER = 'v28';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -352,7 +352,7 @@ function moneyView() {
    <div class="btns"><button data-act="rate">이 값으로 고정</button>${st.rateMode === 'manual' ? '<button data-act="rateAuto">자동으로 돌리기</button>' : '<button data-act="rateNet">지금 새로 받기</button>'}</div>
    <div class="mut">이미 적은 기록은 적을 때 환율 그대로야.</div></div>
   <h2>기록</h2>${st.exp.slice().reverse().map(e => `<div class="item"><div class="row"><span class="t">${e.date.slice(5)}</span>
-   <span style="flex:1">${esc(e.cat)} · ${e.method === '카드' ? '현대카드' : '월렛'}${e.note ? `<div class="mut">${esc(e.note)}</div>` : ''}${e.items ? `<div class="mut">🧾 ${esc(e.items).replace(/ · /g, '<br>')}</div>` : ''}</span><span>${usd(e.usd)}</span>
+   <span style="flex:1">${esc(e.cat)} · ${e.method === '카드' ? '현대카드' : '월렛'}${e.note ? `<div class="mut">${esc(e.note)}</div>` : ''}${e.items ? `<details class="mut"><summary>🧾 자세히</summary>${esc(e.items).replace(/ · /g, '<br>')}</details>` : ''}</span><span>${usd(e.usd)}</span>
    <button class="pill" data-act="del" data-v="${e.id}">${delArm === e.id ? '정말 삭제' : '삭제'}</button></div></div>`).join('') || '<p class="mut">아직 기록 없음</p>'}`;
 }
 let delArm = null;
