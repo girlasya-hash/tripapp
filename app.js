@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v25';
+const APP_VER = 'v26';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -358,7 +358,7 @@ function moneyView() {
 let delArm = null;
 // 붙여넣기 한 줄: 지출|날짜(YYYY-MM-DD)|분류|달러|카드 또는 월렛|메모|원화(선택). 같은 줄은 같은 id라 두 번 안 들어감.
 function pasteExp(text) {
-  let add = 0, dup = 0, bad = 0;
+  let add = 0, dup = 0, bad = 0, fix = 0;
   for (const line of text.split('\n')) {
     const f = line.split('|').map(x => x.trim());
     if (f[0] !== '지출') continue;
@@ -366,11 +366,12 @@ function pasteExp(text) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !CATS.includes(cat) || !(usdv > 0) || !['카드', '월렛'].includes(m)) { bad++; continue; }
     let h = 0; for (const c of [date, cat, usdv.toFixed(2), m, note].join('|')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
     const id = 'p' + h.toString(36);
-    if (st.exp.some(e => e.id === id)) { dup++; continue; }
+    const old = st.exp.find(e => e.id === id);
+    if (old) { if (krwv > 0 && Math.round(old.krw) !== Math.round(krwv)) { old.krw = krwv; fix++; } else dup++; continue; }
     st.exp.push({ id, date, usd: usdv, krw: krwv > 0 ? krwv : usdv * rate(), cat, method: m, note }); add++;
   }
   st.exp.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
-  save(); return { add, dup, bad };
+  save(); return { add, dup, bad, fix };
 }
 function calc() {
   const p = parseFloat($('#cPrice')?.value) || 0, tx = parseFloat($('#cTax')?.value) || 0, tip = st.tip ?? 20;
@@ -505,7 +506,7 @@ document.addEventListener('click', async e => {
     if (!files.length) return;
     try { if (navigator.canShare?.({ files })) await navigator.share({ files }); else toast('이 브라우저는 한 번에 저장이 안 돼'); } catch (e) { if (e.name !== 'AbortError') toast('저장 실패: ' + e.message); }
   }
-  else if (act === 'paste') { const r = pasteExp($('#pasteIn').value); moreOpen.paste = false; render(); toast(`${r.add}건 넣었어` + (r.dup ? ` · ${r.dup}건은 이미 있어서 뺐어` : '') + (r.bad ? ` · ${r.bad}줄은 못 읽었어` : '')); }
+  else if (act === 'paste') { const r = pasteExp($('#pasteIn').value); moreOpen.paste = false; render(); toast(`${r.add}건 넣었어` + (r.fix ? ` · ${r.fix}건 원화 고침` : '') + (r.dup ? ` · ${r.dup}건은 이미 있어서 뺐어` : '') + (r.bad ? ` · ${r.bad}줄은 못 읽었어` : '')); }
   else if (act === 'gobk') { tab = 'book'; focusBk = v; open = null; scrollTarget = `.card[data-id="${v}"]`; render(); }
   else if (act === 'day') {
     const days = data.days, base = todayDay() || nextItem()?.d, bi = days.indexOf(base);
