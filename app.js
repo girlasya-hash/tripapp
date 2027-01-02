@@ -2,7 +2,7 @@
 // 데이터(일정·예약)는 코드에 없음. 사용자가 폰에서 trip-data.json을 불러오면 이 폰에만 저장됨.
 const LS_DATA = 'trip.data', LS_ST = 'trip.state';
 const TZ = { ET: { off: -5, iana: 'America/New_York' }, PT: { off: -8, iana: 'America/Los_Angeles' }, KST: { off: 9, iana: 'Asia/Seoul' } };
-const APP_VER = 'v26';
+const APP_VER = 'v27';
 const CATS = ['식비', '쇼핑', '교통', '입장·기타'];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -352,7 +352,7 @@ function moneyView() {
    <div class="btns"><button data-act="rate">이 값으로 고정</button>${st.rateMode === 'manual' ? '<button data-act="rateAuto">자동으로 돌리기</button>' : '<button data-act="rateNet">지금 새로 받기</button>'}</div>
    <div class="mut">이미 적은 기록은 적을 때 환율 그대로야.</div></div>
   <h2>기록</h2>${st.exp.slice().reverse().map(e => `<div class="item"><div class="row"><span class="t">${e.date.slice(5)}</span>
-   <span style="flex:1">${esc(e.cat)} · ${e.method === '카드' ? '현대카드' : '월렛'}${e.note ? `<div class="mut">${esc(e.note)}</div>` : ''}</span><span>${usd(e.usd)}</span>
+   <span style="flex:1">${esc(e.cat)} · ${e.method === '카드' ? '현대카드' : '월렛'}${e.note ? `<div class="mut">${esc(e.note)}</div>` : ''}${e.items ? `<div class="mut">🧾 ${esc(e.items).replace(/ · /g, '<br>')}</div>` : ''}</span><span>${usd(e.usd)}</span>
    <button class="pill" data-act="del" data-v="${e.id}">${delArm === e.id ? '정말 삭제' : '삭제'}</button></div></div>`).join('') || '<p class="mut">아직 기록 없음</p>'}`;
 }
 let delArm = null;
@@ -362,13 +362,13 @@ function pasteExp(text) {
   for (const line of text.split('\n')) {
     const f = line.split('|').map(x => x.trim());
     if (f[0] !== '지출') continue;
-    const [, date, cat, u, m, note = '', w = ''] = f, usdv = parseFloat(u), krwv = parseFloat(w.replace(/[^\d.]/g, ''));
+    const [, date, cat, u, m, note = '', w = '', items = ''] = f, usdv = parseFloat(u), krwv = parseFloat(w.replace(/[^\d.]/g, ''));
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !CATS.includes(cat) || !(usdv > 0) || !['카드', '월렛'].includes(m)) { bad++; continue; }
     let h = 0; for (const c of [date, cat, usdv.toFixed(2), m, note].join('|')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
     const id = 'p' + h.toString(36);
     const old = st.exp.find(e => e.id === id);
-    if (old) { if (krwv > 0 && Math.round(old.krw) !== Math.round(krwv)) { old.krw = krwv; fix++; } else dup++; continue; }
-    st.exp.push({ id, date, usd: usdv, krw: krwv > 0 ? krwv : usdv * rate(), cat, method: m, note }); add++;
+    if (old) { let ch = false; if (krwv > 0 && Math.round(old.krw) !== Math.round(krwv)) { old.krw = krwv; ch = true; } if (items && old.items !== items) { old.items = items; ch = true; } ch ? fix++ : dup++; continue; }
+    st.exp.push({ id, date, usd: usdv, krw: krwv > 0 ? krwv : usdv * rate(), cat, method: m, note, ...(items ? { items } : {}) }); add++;
   }
   st.exp.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   save(); return { add, dup, bad, fix };
@@ -506,7 +506,7 @@ document.addEventListener('click', async e => {
     if (!files.length) return;
     try { if (navigator.canShare?.({ files })) await navigator.share({ files }); else toast('이 브라우저는 한 번에 저장이 안 돼'); } catch (e) { if (e.name !== 'AbortError') toast('저장 실패: ' + e.message); }
   }
-  else if (act === 'paste') { const r = pasteExp($('#pasteIn').value); moreOpen.paste = false; render(); toast(`${r.add}건 넣었어` + (r.fix ? ` · ${r.fix}건 원화 고침` : '') + (r.dup ? ` · ${r.dup}건은 이미 있어서 뺐어` : '') + (r.bad ? ` · ${r.bad}줄은 못 읽었어` : '')); }
+  else if (act === 'paste') { const r = pasteExp($('#pasteIn').value); moreOpen.paste = false; render(); toast(`${r.add}건 넣었어` + (r.fix ? ` · ${r.fix}건 고침` : '') + (r.dup ? ` · ${r.dup}건은 이미 있어서 뺐어` : '') + (r.bad ? ` · ${r.bad}줄은 못 읽었어` : '')); }
   else if (act === 'gobk') { tab = 'book'; focusBk = v; open = null; scrollTarget = `.card[data-id="${v}"]`; render(); }
   else if (act === 'day') {
     const days = data.days, base = todayDay() || nextItem()?.d, bi = days.indexOf(base);
